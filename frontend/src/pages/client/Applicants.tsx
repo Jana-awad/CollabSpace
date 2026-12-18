@@ -1,0 +1,266 @@
+import { useEffect, useState } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import { projectsApi, proposalsApi, matchesApi } from "../../api/projects";
+import { chatApi } from "../../api/collaboration";
+import { useAuth } from "../../context/AuthContext";
+import { useQuery } from "../../hooks/useQuery";
+import { useAction } from "../../hooks/useAction";
+import {
+  Avatar,
+  Badge,
+  Button,
+  Countdown,
+  Empty,
+  Heading,
+  LinkButton,
+  Notice,
+  QueryView,
+  ScoreRing,
+} from "../../components/common/UI";
+import { dateTime, effectiveStatus, fullName, money } from "../../utils/format";
+import type { Project, Proposal } from "../../types";
+function ApplicantList({ project: p }: { project: Project }) {
+  const nav = useNavigate(),
+    a = useAction(),
+    [, tick] = useState(0);
+  useEffect(() => {
+    let t = setInterval(() => tick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const closed = effectiveStatus(p) === "applications_closed";
+  const q = useQuery("applicants-" + p.id, (s) => proposalsApi.list(p.id, s));
+  const ai = useQuery(
+    "applicant-matches-" + p.id,
+    (s) => matchesApi.freelancers(p.id, s),
+    closed && !!q.data?.some((x) => x.status === "pending"),
+  );
+  const [rank, setRank] = useState(false);
+  const scores = new Map(
+    (ai.data || [])
+      .filter((x) => x.match_type === "freelancer_match")
+      .map((x) => [x.user_id, x]),
+  );
+  async function decide(proposal: Proposal, decision: "accept" | "reject") {
+    if (!closed) return;
+    if (
+      !window.confirm(
+        decision === "accept"
+          ? "Hire this freelancer? Other pending proposals may be rejected."
+          : "Reject this proposal?",
+      )
+    )
+      return;
+    const r = await a.run(() =>
+      decision === "accept"
+        ? proposalsApi.accept(proposal.id)
+        : proposalsApi.reject(proposal.id),
+    );
+    if (r) {
+      q.refresh();
+      if (decision === "accept") nav(`/client/projects/${p.id}`);
+    }
+  }
+  async function chat(proposal: Proposal) {
+    const c = await a.run(() => chatApi.create(p.id, proposal.freelancer_id));
+    if (c) nav(`/client/messages/${c.id}`);
+  }
+  return (
+    <>
+      <Heading
+        title="Applicants"
+        description={p.title}
+        action={
+          <LinkButton to={`/client/projects/${p.id}`} outline>
+            Project details
+          </LinkButton>
+        }
+      />
+      <div className="project">
+        <div className="spread">
+          <Badge status={effectiveStatus(p)} />
+          <Countdown deadline={p.application_deadline} status={p.status} />
+        </div>
+        {!closed ? (
+          <p>
+            Ranked AI recommendations and hiring decisions are available when
+            applications close.
+          </p>
+        ) : (
+          <p>
+            Review proposals manually or use AI-ranked suggestions. You make the
+            final hiring decision.
+          </p>
+        )}
+        <Notice error={a.error} />
+        {closed && ai.error && (
+          <div className="notice error">
+            <span>
+              Recommendations unavailable. Manual review is available.
+            </span>
+            <Button variant="outline" onClick={ai.refresh}>
+              Retry
+            </Button>
+          </div>
+        )}
+        {closed && ai.loading && (
+          <p role="status">Loading AI recommendations…</p>
+        )}
+        {closed && ai.data && ai.data.length > 0 && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={rank}
+              onChange={(e) => setRank(e.target.checked)}
+            />{" "}
+            Sort by AI match score
+          </label>
+        )}
+      </div>
+      <QueryView query={q}>
+        {(items) => {
+          const accepted = items.some((i) => i.status === "accepted");
+          const sorted = [...items].sort((x, y) =>
+            rank
+              ? Number(scores.get(y.freelancer_id)?.match_score ?? -1) -
+                Number(scores.get(x.freelancer_id)?.match_score ?? -1)
+              : 0,
+          );
+          return (
+            <>
+              {items.length ? (
+                <div className="stack">
+                  {sorted.map((item, index) => {
+                    const match =
+                      closed && item.status === "pending"
+                        ? scores.get(item.freelancer_id)
+                        : undefined;
+                    return (
+                      <article className="project applicant" key={item.id}>
+                        <div className="spread">
+                          <div className="person">
+                            <Avatar user={item.freelancer} />
+                            <div>
+                              <h3>{fullName(item.freelancer)}</h3>
+                              <p>
+                                {item.freelancer?.professional_title ||
+                                  "Freelancer"}
+                              </p>
+                            </div>
+                          </div>
+                          <Badge status={item.status} />
+                        </div>
+                        <div className="form-grid">
+                          <div>
+                            <small>Price</small>
+                            <h3>{money(item.proposed_price, p.currency)}</h3>
+                          </div>
+                          <div>
+                            <small>Duration</small>
+                            <h3>{item.estimated_duration_days} days</h3>
+                          </div>
+                        </div>
+                        <p className="preserve">{item.cover_letter}</p>
+                        {item.freelancer?.skills && (
+                          <div className="tags">
+                            {item.freelancer.skills.map((s) => (
+                              <span key={s.skill_id}>
+                                {s.skill?.name || s.skill_id}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {match && (
+                          <div className="match-row">
+                            <ScoreRing score={match.match_score} />
+                            <div>
+                              {rank && <strong>Rank {index + 1}</strong>}
+                              <p>{match.explanation}</p>
+                              <small>AI suggestion · not a guarantee</small>
+                            </div>
+                          </div>
+                        )}
+                        <div className="actions">
+                          <LinkButton
+                            to={`/client/talent/${item.freelancer_id}`}
+                            outline
+                          >
+                            View profile
+                          </LinkButton>
+                          {item.status !== "withdrawn" && (
+                            <Button
+                              variant="outline"
+                              disabled={a.busy}
+                              onClick={() => void chat(item)}
+                            >
+                              Chat
+                            </Button>
+                          )}
+                          {item.status === "pending" && (
+                            <>
+                              <Button
+                                disabled={!closed || accepted || a.busy}
+                                onClick={() => void decide(item, "accept")}
+                              >
+                                Accept
+                              </Button>
+                              <Button
+                                variant="danger"
+                                disabled={!closed || accepted || a.busy}
+                                onClick={() => void decide(item, "reject")}
+                              >
+                                Reject
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                        <small>Submitted {dateTime(item.submitted_at)}</small>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <Empty
+                  title="No applicants received"
+                  description="There are no proposals for this project yet."
+                />
+              )}
+              {closed && !accepted && (
+                <Button
+                  variant="outline"
+                  disabled={a.busy}
+                  onClick={() => {
+                    if (window.confirm("Close this project without hiring?"))
+                      void a.run(async () => {
+                        await projectsApi.cancel(p.id);
+                        nav("/client/projects");
+                      });
+                  }}
+                >
+                  Choose not to hire
+                </Button>
+              )}
+            </>
+          );
+        }}
+      </QueryView>
+    </>
+  );
+}
+export default function Applicants() {
+  const { id } = useParams(),
+    { user } = useAuth(),
+    q = useQuery("applicant-project-" + id, (s) =>
+      projectsApi.get(Number(id), s),
+    );
+  return (
+    <QueryView query={q}>
+      {(p) =>
+        p.client_id !== user?.id ? (
+          <Empty title="You do not own this project" />
+        ) : (
+          <ApplicantList project={p} />
+        )
+      }
+    </QueryView>
+  );
+}

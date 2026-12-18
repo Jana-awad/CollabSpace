@@ -1,0 +1,527 @@
+import { useParams, useNavigate } from "react-router-dom";
+import { useState, useEffect, type FormEvent } from "react";
+import { Plus, Clock, MessageCircle } from "lucide-react";
+import { useAuth } from "../../context/AuthContext";
+import { useQuery } from "../../hooks/useQuery";
+import { useAction } from "../../hooks/useAction";
+import { projectsApi, proposalsApi } from "../../api/projects";
+import { profileApi } from "../../api/profiles";
+import { chatApi } from "../../api/collaboration";
+import {
+  Heading,
+  Button,
+  LinkButton,
+  QueryView,
+  Empty,
+  Notice,
+  Badge,
+  Tags,
+  Countdown,
+  Submit,
+} from "../../components/common/UI";
+import { ProjectCard } from "../../components/common/ProjectCard";
+import {
+  applicationsOpen,
+  effectiveStatus,
+  money,
+  dateTime,
+  fullName,
+  toLocalDate,
+  label,
+} from "../../utils/format";
+import type { Project, ProjectInput, Skill } from "../../types";
+export function MyProjects() {
+  const { role } = useParams();
+  const active = role === "client" ? "client" : "freelancer";
+  const q = useQuery("mine-" + active, (s) => projectsApi.mine(active, s));
+  const [status, setStatus] = useState("all");
+  return (
+    <>
+      <Heading
+        title="My projects"
+        description="Manage your collaborations throughout their lifecycle."
+        action={
+          active === "client" ? (
+            <LinkButton to="/client/projects/new">
+              <Plus size={17} /> Publish project
+            </LinkButton>
+          ) : undefined
+        }
+      />
+      <div className="filters">
+        <label>
+          Status
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+            {[
+              "all",
+              "open",
+              "applications_closed",
+              "in_progress",
+              "completed",
+              "cancelled",
+            ].map((s) => (
+              <option key={s} value={s}>
+                {label(s)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <QueryView query={q}>
+        {(items) => {
+          const rows = items.filter(
+            (p) => status === "all" || effectiveStatus(p) === status,
+          );
+          return rows.length ? (
+            <div className="grid">
+              {rows.map((p) => (
+                <ProjectCard key={p.id} project={p} role={active} />
+              ))}
+            </div>
+          ) : (
+            <Empty
+              title="No projects in this view"
+              description="Projects will appear as your collaborations grow."
+            />
+          );
+        }}
+      </QueryView>
+    </>
+  );
+}
+function ProjectForm({
+  existing,
+  skills,
+}: {
+  existing?: Project;
+  skills: Skill[];
+}) {
+  const nav = useNavigate(),
+    a = useAction(),
+    [form, setForm] = useState({
+      title: existing?.title || "",
+      description: existing?.description || "",
+      category: existing?.category || "",
+      budget: existing ? String(existing.budget) : "",
+      currency: existing?.currency || "USD",
+      application_deadline: existing
+        ? toLocalDate(existing.application_deadline)
+        : "",
+      delivery_deadline: existing
+        ? toLocalDate(existing.delivery_deadline)
+        : "",
+      skill_ids: existing?.skills.map((s) => s.id) || [],
+    });
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (
+      !form.title.trim() ||
+      !form.description.trim() ||
+      !form.category.trim()
+    ) {
+      a.setError("Title, description and category are required.");
+      return;
+    }
+    const app = new Date(form.application_deadline),
+      delivery = new Date(form.delivery_deadline);
+    if (!Number.isFinite(+app) || +app <= Date.now()) {
+      a.setError("Application deadline must be in the future.");
+      return;
+    }
+    if (!Number.isFinite(+delivery) || +delivery <= +app) {
+      a.setError("Delivery deadline must be after the application deadline.");
+      return;
+    }
+    const body: ProjectInput = {
+      ...form,
+      title: form.title.trim(),
+      description: form.description.trim(),
+      category: form.category.trim(),
+      budget: Number(form.budget),
+      currency: form.currency.toUpperCase(),
+      application_deadline: app.toISOString(),
+      delivery_deadline: delivery.toISOString(),
+    };
+    const saved = await a.run(() =>
+      existing
+        ? projectsApi.update(existing.id, body)
+        : projectsApi.create(body),
+    );
+    if (saved) nav(`/client/projects/${saved.id}`);
+  }
+  return (
+    <form className="project form" onSubmit={submit}>
+      <label>
+        Project title
+        <input
+          maxLength={200}
+          required
+          value={form.title}
+          onChange={(e) => setForm({ ...form, title: e.target.value })}
+        />
+      </label>
+      <label>
+        Category
+        <input
+          required
+          maxLength={100}
+          value={form.category}
+          onChange={(e) => setForm({ ...form, category: e.target.value })}
+        />
+      </label>
+      <label>
+        Description
+        <textarea
+          required
+          rows={6}
+          value={form.description}
+          onChange={(e) => setForm({ ...form, description: e.target.value })}
+        />
+      </label>
+      <div className="form-grid">
+        <label>
+          Budget
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            required
+            value={form.budget}
+            onChange={(e) => setForm({ ...form, budget: e.target.value })}
+          />
+        </label>
+        <label>
+          Currency
+          <input
+            required
+            pattern="[A-Za-z]{3}"
+            maxLength={3}
+            value={form.currency}
+            onChange={(e) => setForm({ ...form, currency: e.target.value })}
+          />
+        </label>
+        <label>
+          Application deadline
+          <input
+            type="datetime-local"
+            required
+            value={form.application_deadline}
+            onChange={(e) =>
+              setForm({ ...form, application_deadline: e.target.value })
+            }
+          />
+        </label>
+        <label>
+          Delivery deadline
+          <input
+            type="datetime-local"
+            required
+            value={form.delivery_deadline}
+            onChange={(e) =>
+              setForm({ ...form, delivery_deadline: e.target.value })
+            }
+          />
+        </label>
+      </div>
+      <fieldset>
+        <legend>Required skills</legend>
+        <div className="skill-list">
+          {skills.map((s) => (
+            <label className="check" key={s.id}>
+              <input
+                type="checkbox"
+                checked={form.skill_ids.includes(s.id)}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    skill_ids: e.target.checked
+                      ? [...form.skill_ids, s.id]
+                      : form.skill_ids.filter((x) => x !== s.id),
+                  })
+                }
+              />
+              {s.name}
+            </label>
+          ))}
+        </div>
+        {!skills.length && <p>No skills available in the catalog yet.</p>}
+      </fieldset>
+      <Notice error={a.error} />
+      <Submit busy={a.busy}>
+        {existing ? "Save changes" : "Publish project"}
+      </Submit>
+    </form>
+  );
+}
+export function ProjectEditor() {
+  const { id } = useParams();
+  const edit = Boolean(id),
+    { user } = useAuth();
+  const p = useQuery("edit-" + id, (s) => projectsApi.get(Number(id), s), edit),
+    skills = useQuery("skills", () => profileApi.skills());
+  return (
+    <>
+      <Heading
+        title={edit ? "Edit project" : "Publish a project"}
+        description="Set clear expectations and deadlines for your next collaboration."
+      />
+      {edit ? (
+        <QueryView query={p}>
+          {(item) =>
+            item.client_id !== user?.id || !applicationsOpen(item) ? (
+              <Empty title="This project cannot be edited" />
+            ) : (
+              <QueryView query={skills}>
+                {(rows) => (
+                  <ProjectForm key={item.id} existing={item} skills={rows} />
+                )}
+              </QueryView>
+            )
+          }
+        </QueryView>
+      ) : (
+        <QueryView query={skills}>
+          {(rows) => <ProjectForm skills={rows} />}
+        </QueryView>
+      )}
+    </>
+  );
+}
+export function ProjectDetails() {
+  const { id, role } = useParams(),
+    { user } = useAuth(),
+    nav = useNavigate();
+  const p = useQuery("project-" + id, (s) => projectsApi.get(Number(id), s)),
+    a = useAction();
+  const [, tick] = useState(0);
+  useEffect(() => {
+    let t = setInterval(() => tick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <QueryView query={p}>
+      {(item) => {
+        const own = item.client_id === user?.id && role === "client",
+          hired =
+            item.accepted_proposal?.freelancer_id === user?.id &&
+            role === "freelancer",
+          inProgress = item.status === "in_progress",
+          finished = item.status === "completed",
+          open = applicationsOpen(item);
+        async function chat() {
+          const freelancer_id = own
+            ? item.accepted_proposal?.freelancer_id
+            : user?.id;
+          if (!freelancer_id) return;
+          const c = await a.run(() => chatApi.create(item.id, freelancer_id!));
+          if (c) nav(`/${role}/messages/${c.id}`);
+        }
+        return (
+          <>
+            <Heading title={item.title} description={item.category} />
+            <div className="project">
+              <div className="spread">
+                <Badge status={effectiveStatus(item)} />
+                <Countdown
+                  deadline={item.application_deadline}
+                  status={item.status}
+                />
+              </div>
+              <div className="spread">
+                <strong className="price large">
+                  {money(item.budget, item.currency)}
+                </strong>
+                <span>Client: {fullName(item.client)}</span>
+              </div>
+              <p className="preserve">{item.description}</p>
+              <Tags skills={item.skills || []} />
+              <div className="form-grid">
+                <div>
+                  <small>Application deadline</small>
+                  <p>{dateTime(item.application_deadline)}</p>
+                </div>
+                <div>
+                  <small>Delivery deadline</small>
+                  <p>{dateTime(item.delivery_deadline)}</p>
+                </div>
+              </div>
+              <Notice error={a.error} success={a.success} />
+              <div className="actions">
+                {own && open && (
+                  <>
+                    <LinkButton to={`/client/projects/${id}/edit`} outline>
+                      Edit project
+                    </LinkButton>
+                    <LinkButton
+                      to={`/client/projects/${id}/applicants`}
+                      outline
+                    >
+                      View applicants ({item.proposal_count ?? "–"})
+                    </LinkButton>
+                    <Button
+                      variant="danger"
+                      disabled={a.busy}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            "Delete this project? This cannot be undone.",
+                          )
+                        )
+                          void a.run(async () => {
+                            await projectsApi.delete(item.id);
+                            nav("/client/projects");
+                          });
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </>
+                )}
+                {own && effectiveStatus(item) === "applications_closed" && (
+                  <LinkButton to={`/client/projects/${id}/applicants`}>
+                    Review applicants
+                  </LinkButton>
+                )}
+                {role === "freelancer" && item.client_id !== user?.id && (
+                  <>
+                    {item.my_proposal ? (
+                      <Badge status={item.my_proposal.status} />
+                    ) : open ? (
+                      <LinkButton to={`/freelancer/projects/${id}/apply`}>
+                        Apply now
+                      </LinkButton>
+                    ) : (
+                      <Button disabled>Applications closed</Button>
+                    )}
+                  </>
+                )}
+                {(own || hired) && (inProgress || finished) && (
+                  <LinkButton to={`/${role}/projects/${id}/workspace`}>
+                    Project workspace
+                  </LinkButton>
+                )}
+                {((own && item.accepted_proposal) ||
+                  (role === "freelancer" &&
+                    item.my_proposal &&
+                    item.my_proposal.status !== "withdrawn")) && (
+                  <Button
+                    variant="outline"
+                    disabled={a.busy}
+                    onClick={() => void chat()}
+                  >
+                    <MessageCircle size={16} /> Chat
+                  </Button>
+                )}
+              </div>
+              {open && own && (
+                <div className="hint">
+                  AI recommendations become available when applications close.
+                </div>
+              )}
+              {finished && (
+                <div className="hint">
+                  This project is completed. Visit the workspace to review your
+                  collaboration.
+                </div>
+              )}
+            </div>
+          </>
+        );
+      }}
+    </QueryView>
+  );
+}
+export function Apply() {
+  const { id } = useParams(),
+    { user } = useAuth(),
+    nav = useNavigate(),
+    p = useQuery("apply-" + id, (s) => projectsApi.get(Number(id), s)),
+    a = useAction();
+  const [letter, setLetter] = useState(""),
+    [price, setPrice] = useState(""),
+    [days, setDays] = useState("");
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <QueryView query={p}>
+      {(item) => {
+        const allowed =
+          applicationsOpen(item) &&
+          item.client_id !== user?.id &&
+          !item.my_proposal;
+        async function submit(e: FormEvent) {
+          e.preventDefault();
+          if (!allowed || !letter.trim()) return;
+          const r = await a.run(() =>
+            proposalsApi.create(item.id, {
+              cover_letter: letter.trim(),
+              proposed_price: Number(price),
+              estimated_duration_days: Number(days),
+            }),
+          );
+          if (r) nav("/freelancer/proposals");
+        }
+        return (
+          <>
+            <Heading title="Submit a proposal" description={item.title} />
+            <form className="project form" onSubmit={submit}>
+              <Countdown
+                deadline={item.application_deadline}
+                status={item.status}
+              />
+              {!allowed && (
+                <Notice
+                  error={
+                    item.my_proposal
+                      ? "You already applied to this project."
+                      : "This project is not accepting your application."
+                  }
+                />
+              )}
+              <fieldset disabled={!allowed || a.busy}>
+                <label>
+                  Cover letter
+                  <textarea
+                    required
+                    rows={6}
+                    value={letter}
+                    onChange={(e) => setLetter(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Proposed price ({item.currency})
+                  <input
+                    required
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Estimated duration (days)
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={days}
+                    onChange={(e) => setDays(e.target.value)}
+                  />
+                </label>
+              </fieldset>
+              <Notice error={a.error} />
+              <Button type="submit" disabled={!allowed || a.busy}>
+                Submit proposal
+              </Button>
+            </form>
+          </>
+        );
+      }}
+    </QueryView>
+  );
+}

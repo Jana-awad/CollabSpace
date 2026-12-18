@@ -1,0 +1,634 @@
+import { useState, type FormEvent } from "react";
+import { useParams } from "react-router-dom";
+import { profileApi } from "../../api/profiles";
+import { authApi } from "../../api/auth";
+import { useAuth } from "../../context/AuthContext";
+import { useQuery } from "../../hooks/useQuery";
+import { useAction } from "../../hooks/useAction";
+import {
+  Avatar,
+  Badge,
+  Button,
+  Empty,
+  Heading,
+  LinkButton,
+  Notice,
+  Pagination,
+  QueryView,
+  Stars,
+  Submit,
+} from "../../components/common/UI";
+import { fullName, safeUrl, label, dateTime } from "../../utils/format";
+import type {
+  Profile,
+  PortfolioItem,
+  Skill,
+  Proficiency,
+  Availability,
+  Role,
+} from "../../types";
+function PortfolioForm({
+  item,
+  onSaved,
+  onCancel,
+}: {
+  item?: PortfolioItem;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const a = useAction(),
+    [title, setTitle] = useState(item?.title || ""),
+    [description, setDescription] = useState(item?.description || ""),
+    [projectUrl, setProjectUrl] = useState(item?.project_url || ""),
+    [imageUrl, setImageUrl] = useState(item?.image_url || "");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || !description.trim()) {
+      a.setError("Title and description are required.");
+      return;
+    }
+    if (
+      (projectUrl && !safeUrl(projectUrl)) ||
+      (imageUrl && !safeUrl(imageUrl))
+    ) {
+      a.setError("Use an http or https URL.");
+      return;
+    }
+    const body = {
+      title: title.trim(),
+      description: description.trim(),
+      project_url: projectUrl.trim() || null,
+      image_url: imageUrl.trim() || null,
+    };
+    const result = await a.run(() =>
+      item
+        ? profileApi.portfolios.update(item.id, body)
+        : profileApi.portfolios.create(body),
+    );
+    if (result) onSaved();
+  }
+  return (
+    <form className="project form" onSubmit={submit}>
+      <h3>{item ? "Edit portfolio item" : "Add portfolio item"}</h3>
+      <label>
+        Title
+        <input
+          maxLength={150}
+          required
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </label>
+      <label>
+        Description
+        <textarea
+          required
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
+      <label>
+        Project URL
+        <input
+          type="url"
+          value={projectUrl}
+          onChange={(e) => setProjectUrl(e.target.value)}
+        />
+      </label>
+      <label>
+        Image URL
+        <input
+          type="url"
+          value={imageUrl}
+          onChange={(e) => setImageUrl(e.target.value)}
+        />
+      </label>
+      <Notice error={a.error} />
+      <div className="actions">
+        <Submit busy={a.busy}>Save</Submit>
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+function Portfolio({
+  profile,
+  editable = false,
+  refresh,
+}: {
+  profile: Profile;
+  editable?: boolean;
+  refresh?: () => void;
+}) {
+  const [editing, setEditing] = useState<PortfolioItem | "new" | null>(null),
+    a = useAction();
+  return (
+    <>
+      <div className="spread">
+        <h2>Portfolio</h2>
+        {editable && (
+          <Button onClick={() => setEditing("new")}>Add item</Button>
+        )}
+      </div>
+      <Notice error={a.error} />
+      {editing && (
+        <PortfolioForm
+          key={editing === "new" ? "new" : editing.id}
+          item={editing === "new" ? undefined : editing}
+          onCancel={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            refresh?.();
+          }}
+        />
+      )}
+      {profile.portfolio_items?.length ? (
+        <div className="grid">
+          {profile.portfolio_items.map((p) => (
+            <article className="project" key={p.id}>
+              {safeUrl(p.image_url) && (
+                <img
+                  className="portfolio-img"
+                  src={safeUrl(p.image_url)}
+                  alt={p.title}
+                />
+              )}
+              <h3>{p.title}</h3>
+              <p>{p.description}</p>
+              {safeUrl(p.project_url) && (
+                <a
+                  href={safeUrl(p.project_url)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  View work
+                </a>
+              )}
+              {editable && (
+                <div className="actions">
+                  <Button variant="outline" onClick={() => setEditing(p)}>
+                    Edit
+                  </Button>
+                  <Button
+                    variant="danger"
+                    disabled={a.busy}
+                    onClick={() => {
+                      if (window.confirm("Remove this portfolio item?"))
+                        void a.run(async () => {
+                          await profileApi.portfolios.delete(p.id);
+                          refresh?.();
+                        });
+                    }}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <Empty title="No portfolio items" />
+      )}
+    </>
+  );
+}
+function SkillEditor({
+  profile,
+  skills,
+  refresh,
+}: {
+  profile: Profile;
+  skills: Skill[];
+  refresh: () => void;
+}) {
+  const [selected, setSelected] = useState<Record<number, Proficiency>>(
+      Object.fromEntries(
+        (profile.skills || []).map((s) => [
+          s.skill_id,
+          s.proficiency_level || "beginner",
+        ]),
+      ),
+    ),
+    a = useAction();
+  return (
+    <form
+      className="project"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void a.run(async () => {
+          await profileApi.setSkills(
+            Object.entries(selected).map(([id, level]) => ({
+              skill_id: Number(id),
+              proficiency_level: level,
+            })),
+          );
+          refresh();
+        }, "Skills saved.");
+      }}
+    >
+      <h2>Your skills</h2>
+      {skills.map((s) => (
+        <div className="spread" key={s.id}>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={s.id in selected}
+              onChange={(e) => {
+                if (e.target.checked)
+                  setSelected({ ...selected, [s.id]: "beginner" });
+                else {
+                  const n = { ...selected };
+                  delete n[s.id];
+                  setSelected(n);
+                }
+              }}
+            />
+            {s.name}
+          </label>
+          {s.id in selected && (
+            <select
+              aria-label={s.name + " proficiency"}
+              value={selected[s.id]}
+              onChange={(e) =>
+                setSelected({
+                  ...selected,
+                  [s.id]: e.target.value as Proficiency,
+                })
+              }
+            >
+              {["beginner", "intermediate", "advanced"].map((l) => (
+                <option key={l}>{l}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      ))}
+      {skills.length === 0 && <p>No skills in the catalog yet.</p>}
+      <Notice error={a.error} success={a.success} />
+      <Submit busy={a.busy}>Save skills</Submit>
+    </form>
+  );
+}
+function ProfileForm({
+  profile,
+  refresh,
+}: {
+  profile: Profile;
+  refresh: () => void;
+}) {
+  const { user, setSession } = useAuth();
+  const a = useAction();
+  const [form, setForm] = useState({
+    first_name: profile.first_name,
+    last_name: profile.last_name,
+    profile_image_url: profile.profile_image_url || "",
+    bio: profile.bio || "",
+    professional_title: profile.professional_title || "",
+    years_of_experience: String(profile.years_of_experience ?? 0),
+    availability_status: profile.availability_status || "available",
+  });
+  const freelancer = user?.role.includes("freelancer");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (
+      !form.first_name.trim() ||
+      !form.last_name.trim() ||
+      (form.profile_image_url && !safeUrl(form.profile_image_url))
+    ) {
+      a.setError("Enter a valid name and profile image URL.");
+      return;
+    }
+    await a.run(async () => {
+      const updated = await profileApi.update({
+        ...form,
+        first_name: form.first_name.trim(),
+        last_name: form.last_name.trim(),
+        profile_image_url: form.profile_image_url || null,
+        bio: form.bio || null,
+        professional_title: form.professional_title || null,
+        years_of_experience: Number(form.years_of_experience),
+        availability_status: form.availability_status as Availability,
+      });
+      setSession({ user: updated });
+      refresh();
+    }, "Profile updated.");
+  }
+  return (
+    <form className="project form" onSubmit={submit}>
+      <div className="person">
+        <Avatar user={profile} />
+        <div>
+          <h2>{fullName(profile)}</h2>
+          {profile.is_verified && <Badge status="verified" />}
+        </div>
+      </div>
+      <div className="form-grid">
+        <label>
+          First name
+          <input
+            required
+            maxLength={100}
+            value={form.first_name}
+            onChange={(e) => setForm({ ...form, first_name: e.target.value })}
+          />
+        </label>
+        <label>
+          Last name
+          <input
+            required
+            maxLength={100}
+            value={form.last_name}
+            onChange={(e) => setForm({ ...form, last_name: e.target.value })}
+          />
+        </label>
+      </div>
+      <label>
+        Email
+        <input disabled value={user?.email || ""} />
+      </label>
+      <label>
+        Profile image URL
+        <input
+          type="url"
+          value={form.profile_image_url}
+          onChange={(e) =>
+            setForm({ ...form, profile_image_url: e.target.value })
+          }
+        />
+      </label>
+      <label>
+        Bio
+        <textarea
+          value={form.bio}
+          onChange={(e) => setForm({ ...form, bio: e.target.value })}
+        />
+      </label>
+      {freelancer && (
+        <>
+          <label>
+            Professional title
+            <input
+              maxLength={150}
+              value={form.professional_title}
+              onChange={(e) =>
+                setForm({ ...form, professional_title: e.target.value })
+              }
+            />
+          </label>
+          <div className="form-grid">
+            <label>
+              Years of experience
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={form.years_of_experience}
+                onChange={(e) =>
+                  setForm({ ...form, years_of_experience: e.target.value })
+                }
+              />
+            </label>
+            <label>
+              Availability
+              <select
+                value={form.availability_status}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    availability_status: e.target.value as Availability,
+                  })
+                }
+              >
+                {["available", "busy", "unavailable"].map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </>
+      )}
+      <Notice error={a.error} success={a.success} />
+      <Submit busy={a.busy}>Save profile</Submit>
+    </form>
+  );
+}
+function ReviewsList({ profile }: { profile: Profile }) {
+  return (
+    <>
+      <h2>
+        Reviews{" "}
+        {profile.average_rating != null && (
+          <small>· {Number(profile.average_rating).toFixed(1)} / 5</small>
+        )}
+      </h2>
+      {profile.reviews?.length ? (
+        <div className="stack">
+          {profile.reviews.map((r) => (
+            <article className="project" key={r.id}>
+              <div className="spread">
+                <strong>{fullName(r.reviewer)}</strong>
+                <Stars rating={r.rating} />
+              </div>
+              <p>{r.comment || "No written comment."}</p>
+              <small>{dateTime(r.created_at)}</small>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <Empty title="No reviews yet" />
+      )}
+    </>
+  );
+}
+export function MyProfile() {
+  const { user, setSession } = useAuth(),
+    q = useQuery("my-profile", (s) => profileApi.me(s)),
+    skills = useQuery(
+      "skill-catalog",
+      () => profileApi.skills(),
+      !!user?.role.includes("freelancer"),
+    ),
+    a = useAction();
+  const other: Role = user?.role.includes("client") ? "freelancer" : "client";
+  return (
+    <>
+      <Heading
+        title="Your profile"
+        description="Manage your details and professional experience."
+      />
+      <QueryView query={q}>
+        {(p) => (
+          <>
+            <ProfileForm profile={p} refresh={q.refresh} />
+            {user?.role.length === 1 && !user.role.includes("admin") && (
+              <div className="project">
+                <h3>Enable {other} workspace</h3>
+                <p>Use both marketplace roles with the same account.</p>
+                <Notice error={a.error} success={a.success} />
+                <Button
+                  disabled={a.busy}
+                  onClick={() =>
+                    void a.run(async () => {
+                      setSession(
+                        await authApi.updateRoles([...user.role, other]),
+                      );
+                      q.refresh();
+                    }, "Role enabled.")
+                  }
+                >
+                  Enable {other}
+                </Button>
+              </div>
+            )}
+            {user?.role.includes("freelancer") && (
+              <>
+                <QueryView query={skills}>
+                  {(list) => (
+                    <SkillEditor
+                      profile={p}
+                      skills={list}
+                      refresh={q.refresh}
+                    />
+                  )}
+                </QueryView>
+                <Portfolio profile={p} editable refresh={q.refresh} />
+              </>
+            )}
+            <ReviewsList profile={p} />
+          </>
+        )}
+      </QueryView>
+    </>
+  );
+}
+export function Talent() {
+  const [search, setSearch] = useState(""),
+    [filter, setFilter] = useState(""),
+    [skillId, setSkillId] = useState(""),
+    [page, setPage] = useState(1),
+    skills = useQuery("skills", () => profileApi.skills()),
+    q = useQuery("talent-" + JSON.stringify([filter, skillId, page]), (s) =>
+      profileApi.talent(
+        {
+          search: filter,
+          skill_id: skillId ? Number(skillId) : undefined,
+          page,
+          limit: 12,
+        },
+        s,
+      ),
+    );
+  return (
+    <>
+      <Heading
+        title="Explore talent"
+        description="Find freelancers by skills and professional experience."
+      />
+      <form
+        className="project filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setFilter(search);
+          setPage(1);
+        }}
+      >
+        <label>
+          Search
+          <input value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
+        <label>
+          Skill
+          <select
+            value={skillId}
+            onChange={(e) => {
+              setSkillId(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All skills</option>
+            {(skills.data || []).map((s) => (
+              <option value={s.id} key={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button type="submit">Search</Button>
+      </form>
+      <QueryView query={q}>
+        {(data) => (
+          <>
+            {data.items.length ? (
+              <div className="grid">
+                {data.items.map((p) => (
+                  <article className="project" key={p.id}>
+                    <div className="person">
+                      <Avatar user={p} />
+                      <div>
+                        <h3>{fullName(p)}</h3>
+                        <p>{p.professional_title || "Freelancer"}</p>
+                      </div>
+                    </div>
+                    {p.is_verified && <Badge status="verified" />}
+                    <p>{p.bio || "No bio provided."}</p>
+                    <small>
+                      {p.years_of_experience ?? 0} years of experience
+                    </small>
+                    <Badge status={p.availability_status || "unavailable"} />
+                    <LinkButton to={`/client/talent/${p.id}`} outline>
+                      View profile
+                    </LinkButton>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <Empty title="No freelancers found" />
+            )}
+            <Pagination
+              page={page}
+              total={data.total}
+              limit={data.limit}
+              setPage={setPage}
+            />
+          </>
+        )}
+      </QueryView>
+    </>
+  );
+}
+export function PublicProfile() {
+  const { id } = useParams(),
+    q = useQuery("public-profile-" + id, (s) => profileApi.get(Number(id), s));
+  return (
+    <QueryView query={q}>
+      {(p) => (
+        <>
+          <Heading
+            title={fullName(p)}
+            description={p.professional_title || "Freelancer"}
+          />
+          <article className="project">
+            <Avatar user={p} />
+            {p.is_verified && <Badge status="verified" />}
+            <Badge status={p.availability_status || "unavailable"} />
+            <p className="preserve">{p.bio || "No bio provided."}</p>
+            <p>{p.years_of_experience ?? 0} years of experience</p>
+            <div className="tags">
+              {p.skills?.map((s) => (
+                <span key={s.skill_id}>
+                  {s.skill?.name || s.skill_id} ·{" "}
+                  {label(s.proficiency_level || "beginner")}
+                </span>
+              ))}
+            </div>
+          </article>
+          <Portfolio profile={p} />
+          <ReviewsList profile={p} />
+        </>
+      )}
+    </QueryView>
+  );
+}
