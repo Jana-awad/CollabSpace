@@ -3,7 +3,26 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "scripts": {"dev":"vite --port 5174 --strictPort","build":"tsc --noEmit && vite build","preview":"vite preview","typecheck":"tsc --noEmit"},
-  "dependencies": {"react":"^19.0.0","react-dom":"^19.0.0","react-router-dom":"^7.0.0","axios":"^1.7.9","lucide-react":"^0.468.0"},
-  "devDependencies": {"vite":"^6.0.0","typescript":"~5.7.3","@types/react":"^19.0.0","@types/react-dom":"^19.0.0"}
+  "scripts": {
+    "dev": "vite --port 5174 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.0.0",
+    "axios": "^1.7.9",
+    "lucide-react": "^0.468.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0",
+    "typescript": "~5.7.3",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
 }
