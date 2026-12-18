@@ -1,0 +1,336 @@
+import { type ReactNode, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  LoaderCircle,
+  Orbit,
+  Inbox,
+  Sun,
+  Moon,
+  Star,
+} from "lucide-react";
+import { useTheme } from "../../context/ThemeContext";
+import { dateTime, label, safeUrl, fullName } from "../../utils/format";
+import type { PublicUser, Skill } from "../../types";
+export function Logo() {
+  return (
+    <Link className="logo" to="/" aria-label="CollabSpace home">
+      <Orbit size={29} />
+      collab<span>space.</span>
+    </Link>
+  );
+}
+export function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  return (
+    <button
+      className="theme-toggle"
+      type="button"
+      onClick={toggle}
+      aria-label={
+        theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+      }
+      aria-pressed={theme === "dark"}
+    >
+      {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+      <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+    </button>
+  );
+}
+export function Heading({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <header className="heading">
+      <div className="spread">
+        <h1>{title}</h1>
+        {action}
+      </div>
+      {description && <p>{description}</p>}
+    </header>
+  );
+}
+export function Button({
+  children,
+  onClick,
+  disabled = false,
+  variant = "primary",
+  type = "button",
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+  variant?: "primary" | "outline" | "danger";
+  type?: "button" | "submit";
+}) {
+  return (
+    <button
+      type={type}
+      className={"button " + (variant === "primary" ? "" : variant)}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      {children}
+    </button>
+  );
+}
+export function LinkButton({
+  to,
+  children,
+  outline = false,
+}: {
+  to: string;
+  children: ReactNode;
+  outline?: boolean;
+}) {
+  return (
+    <Link className={"button " + (outline ? "outline" : "")} to={to}>
+      {children}
+    </Link>
+  );
+}
+export function Notice({
+  error,
+  success,
+}: {
+  error?: string | null;
+  success?: string | null;
+}) {
+  return (
+    <>
+      {error && (
+        <div role="alert" className="notice error">
+          <AlertCircle size={18} />
+          <span>{error}</span>
+        </div>
+      )}
+      {success && (
+        <div role="status" className="notice success">
+          <CheckCircle2 size={18} />
+          <span>{success}</span>
+        </div>
+      )}
+    </>
+  );
+}
+export function Loading() {
+  return (
+    <div role="status" className="grid" aria-label="Loading">
+      <div className="project skeleton">
+        <div />
+        <div />
+        <div />
+      </div>
+      <div className="project skeleton">
+        <div />
+        <div />
+        <div />
+      </div>
+    </div>
+  );
+}
+export function Empty({
+  title = "Nothing here yet",
+  description,
+  action,
+}: {
+  title?: string;
+  description?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="project empty">
+      <Inbox size={36} />
+      <h3>{title}</h3>
+      {description && <p>{description}</p>}
+      {action}
+    </div>
+  );
+}
+export function QueryView<T>({
+  query,
+  children,
+}: {
+  query: {
+    data: T | null;
+    loading: boolean;
+    error: string | null;
+    refresh: () => void;
+  };
+  children: (data: T) => ReactNode;
+}) {
+  if (query.loading) return <Loading />;
+  if (query.error && query.data === null)
+    return (
+      <div className="project">
+        <Notice error={query.error} />
+        <Button variant="outline" onClick={query.refresh}>
+          Retry
+        </Button>
+      </div>
+    );
+  return query.data !== null ? (
+    <>
+      {query.error && (
+        <div className="spread">
+          <Notice error={query.error} />
+          <Button variant="outline" onClick={query.refresh}>
+            Retry
+          </Button>
+        </div>
+      )}
+      {children(query.data)}
+    </>
+  ) : (
+    <Empty />
+  );
+}
+export function Badge({ status }: { status: string }) {
+  return <span className={"status status-" + status}>{label(status)}</span>;
+}
+export function Tags({ skills }: { skills: Skill[] }) {
+  return (
+    <div className="tags">
+      {skills.map((s) => (
+        <span key={s.id}>{s.name}</span>
+      ))}
+    </div>
+  );
+}
+export function Avatar({
+  user,
+}: {
+  user?: Pick<
+    PublicUser,
+    "first_name" | "last_name" | "profile_image_url"
+  > | null;
+}) {
+  const url = safeUrl(user?.profile_image_url);
+  return (
+    <span className="avatar" aria-label={fullName(user)}>
+      {url ? (
+        <img
+          src={url}
+          alt=""
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+        />
+      ) : user ? (
+        `${user.first_name[0] || ""}${user.last_name[0] || ""}`.toUpperCase()
+      ) : (
+        "?"
+      )}
+    </span>
+  );
+}
+export function Countdown({
+  deadline,
+  status,
+}: {
+  deadline: string;
+  status: string;
+}) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const left = Math.max(0, Math.floor((Date.parse(deadline) - now) / 1000));
+  const text =
+    status !== "open" || !left
+      ? "Applications closed"
+      : `${Math.floor(left / 86400)}d ${Math.floor(left / 3600) % 24}h ${Math.floor(left / 60) % 60}m ${left % 60}s`;
+  return (
+    <span className="time" title={dateTime(deadline)}>
+      <Clock size={15} />
+      <span
+        aria-label={
+          status === "open" && left
+            ? "Application deadline " + dateTime(deadline)
+            : text
+        }
+      >
+        {text}
+      </span>
+    </span>
+  );
+}
+export function ScoreRing({ score }: { score: number | string }) {
+  const n = Math.max(0, Math.min(100, Number(score) || 0));
+  return (
+    <div
+      className="ring"
+      style={{
+        background: `conic-gradient(var(--accent) ${n}%, var(--border) 0)`,
+      }}
+      aria-label={`AI match score ${n} out of 100`}
+    >
+      <b>{Math.round(n)}%</b>
+    </div>
+  );
+}
+export function Stars({ rating }: { rating: number }) {
+  return (
+    <span className="stars" aria-label={`${rating} out of 5 stars`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star size={17} key={n} fill={n <= rating ? "currentColor" : "none"} />
+      ))}
+    </span>
+  );
+}
+export function Pagination({
+  page,
+  total,
+  limit,
+  setPage,
+}: {
+  page: number;
+  total: number;
+  limit: number;
+  setPage: (n: number) => void;
+}) {
+  return (
+    <div className="spread pagination">
+      <Button
+        variant="outline"
+        disabled={page <= 1}
+        onClick={() => setPage(page - 1)}
+      >
+        Previous
+      </Button>
+      <span>
+        Page {page} of {Math.max(1, Math.ceil(total / limit))}
+      </span>
+      <Button
+        variant="outline"
+        disabled={page * limit >= total}
+        onClick={() => setPage(page + 1)}
+      >
+        Next
+      </Button>
+    </div>
+  );
+}
+export function Submit({
+  busy,
+  children,
+}: {
+  busy: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Button type="submit" disabled={busy}>
+      {busy && <LoaderCircle size={16} className="spinning" />}
+      {children}
+    </Button>
+  );
+}

@@ -1,0 +1,125 @@
+import { NavLink, Outlet, useNavigate, useParams } from "react-router-dom";
+import {
+  LayoutGrid,
+  Search,
+  Folder,
+  MessageCircle,
+  User,
+  Star,
+  LogOut,
+  Briefcase,
+  Sparkles,
+  Shield,
+  Users,
+  Layers,
+} from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { useAction } from "../hooks/useAction";
+import { Avatar, Logo, ThemeToggle, Notice } from "../components/common/UI";
+import type { Role } from "../types";
+import { fullName, label, roleHome } from "../utils/format";
+export default function WorkspaceLayout() {
+  const { role } = useParams<{ role: Role }>(),
+    active = role!;
+  const { user, logout } = useAuth();
+  const nav = useNavigate();
+  const action = useAction();
+  if (!user) return null;
+  const links =
+    active === "admin"
+      ? [
+          ["dashboard", "Dashboard", LayoutGrid],
+          ["users", "Users", Users],
+          ["projects", "Projects", Folder],
+          ["skills", "Skills", Layers],
+        ]
+      : active === "client"
+        ? [
+            ["dashboard", "Overview", LayoutGrid],
+            ["projects", "My projects", Folder],
+            ["talent", "Find talent", Search],
+            ["messages", "Messages", MessageCircle],
+            ["reviews", "Reviews", Star],
+            ["profile", "Profile", User],
+          ]
+        : [
+            ["dashboard", "Overview", LayoutGrid],
+            ["discover", "Discover projects", Search],
+            ["matches", "AI matches", Sparkles],
+            ["proposals", "My proposals", Briefcase],
+            ["projects", "My projects", Folder],
+            ["messages", "Messages", MessageCircle],
+            ["reviews", "Reviews", Star],
+            ["profile", "Profile", User],
+          ];
+  return (
+    <div className="shell">
+      <aside>
+        <Logo />
+        <div className="role">
+          <label htmlFor="role-select">Workspace</label>
+          <select
+            id="role-select"
+            value={active}
+            onChange={(e) => nav(roleHome(e.target.value as Role))}
+          >
+            {user.role.map((r) => (
+              <option key={r} value={r}>
+                {label(r)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <nav aria-label={active + " navigation"}>
+          {links.map(([path, title, Icon]) => {
+            const I = Icon as typeof LayoutGrid;
+            return (
+              <NavLink
+                key={String(path)}
+                to={`/${active}/${path}`}
+                className={({ isActive }) => (isActive ? "selected" : "")}
+              >
+                <I size={18} />
+                {String(title)}
+              </NavLink>
+            );
+          })}
+        </nav>
+        <Notice error={action.error} />
+        <button
+          className="logout"
+          disabled={action.busy}
+          onClick={() =>
+            void action.run(async () => {
+              await logout();
+              nav("/login", { replace: true });
+            })
+          }
+        >
+          <LogOut size={18} />
+          Sign out
+        </button>
+      </aside>
+      <main>
+        <div className="top">
+          <span>
+            {active === "admin" ? (
+              <Shield size={18} />
+            ) : (
+              <Briefcase size={18} />
+            )}{" "}
+            {label(active)} workspace
+          </span>
+          <div className="top-actions">
+            <ThemeToggle />
+            <Avatar user={user} />
+            <span className="top-name">{fullName(user)}</span>
+          </div>
+        </div>
+        <div className="content">
+          <Outlet />
+        </div>
+      </main>
+    </div>
+  );
+}

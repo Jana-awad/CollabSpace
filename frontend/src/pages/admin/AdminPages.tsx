@@ -1,0 +1,358 @@
+import { useState, type FormEvent } from "react";
+import { adminApi } from "../../api/admin";
+import { profileApi } from "../../api/profiles";
+import { useQuery } from "../../hooks/useQuery";
+import { useAction } from "../../hooks/useAction";
+import {
+  Heading,
+  QueryView,
+  Empty,
+  Avatar,
+  Badge,
+  Button,
+  Notice,
+  Pagination,
+  LinkButton,
+  Submit,
+} from "../../components/common/UI";
+import { fullName, label, money, dateTime } from "../../utils/format";
+export function AdminDashboard() {
+  const q = useQuery("admin-stats", (s) => adminApi.stats(s));
+  return (
+    <>
+      <Heading
+        title="Platform administration"
+        description="Monitor marketplace users, projects and collaborations."
+      />
+      <QueryView query={q}>
+        {(stats) => (
+          <div className="grid stats">
+            {Object.entries(stats).map(([k, v]) => (
+              <article className="project" key={k}>
+                <small>{label(k.replace("_count", ""))}</small>
+                <h2>{v}</h2>
+              </article>
+            ))}
+          </div>
+        )}
+      </QueryView>
+      <div className="grid">
+        {[
+          ["users", "Manage users", "Search marketplace accounts."],
+          [
+            "projects",
+            "Project moderation",
+            "Review and cancel inappropriate projects.",
+          ],
+          [
+            "skills",
+            "Skill catalog",
+            "Maintain shared project and profile skills.",
+          ],
+        ].map(([path, title, desc]) => (
+          <article className="project" key={path}>
+            <h3>{title}</h3>
+            <p>{desc}</p>
+            <LinkButton to={`/admin/${path}`} outline>
+              Open
+            </LinkButton>
+          </article>
+        ))}
+      </div>
+    </>
+  );
+}
+export function AdminUsers() {
+  const [search, setSearch] = useState(""),
+    [filter, setFilter] = useState(""),
+    [role, setRole] = useState(""),
+    [page, setPage] = useState(1),
+    q = useQuery("admin-users-" + JSON.stringify([filter, role, page]), (s) =>
+      adminApi.users(
+        { search: filter, role: role || undefined, page, limit: 15 },
+        s,
+      ),
+    );
+  return (
+    <>
+      <Heading
+        title="Users"
+        description="Search marketplace accounts and view their roles."
+      />
+      <form
+        className="project filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setFilter(search);
+          setPage(1);
+        }}
+      >
+        <label>
+          Search
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Name or email"
+          />
+        </label>
+        <label>
+          Role
+          <select
+            value={role}
+            onChange={(e) => {
+              setRole(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All</option>
+            <option value="client">Client</option>
+            <option value="freelancer">Freelancer</option>
+            <option value="admin">Admin</option>
+          </select>
+        </label>
+        <Button type="submit">Search</Button>
+      </form>
+      <QueryView query={q}>
+        {(d) => (
+          <>
+            {d.items.length ? (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>User</th>
+                      <th>Email</th>
+                      <th>Roles</th>
+                      <th>Verified</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {d.items.map((u) => (
+                      <tr key={u.id}>
+                        <td>
+                          <div className="person">
+                            <Avatar user={u} />
+                            {fullName(u)}
+                          </div>
+                        </td>
+                        <td>{u.email}</td>
+                        <td>
+                          {u.role.map((r) => (
+                            <Badge key={r} status={r} />
+                          ))}
+                        </td>
+                        <td>{u.is_verified ? "Yes" : "No"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <Empty title="No matching users" />
+            )}
+            <Pagination
+              page={page}
+              total={d.total}
+              limit={d.limit}
+              setPage={setPage}
+            />
+          </>
+        )}
+      </QueryView>
+    </>
+  );
+}
+export function AdminProjects() {
+  const [search, setSearch] = useState(""),
+    [filter, setFilter] = useState(""),
+    [status, setStatus] = useState(""),
+    [page, setPage] = useState(1),
+    a = useAction(),
+    q = useQuery(
+      "admin-projects-" + JSON.stringify([filter, status, page]),
+      (s) =>
+        adminApi.projects(
+          { search: filter, status: status || undefined, page, limit: 15 },
+          s,
+        ),
+    );
+  return (
+    <>
+      <Heading
+        title="Project moderation"
+        description="Review project details and cancel inappropriate projects."
+      />
+      <form
+        className="project filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setFilter(search);
+          setPage(1);
+        }}
+      >
+        <label>
+          Search
+          <input value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
+        <label>
+          Status
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All</option>
+            {[
+              "open",
+              "applications_closed",
+              "in_progress",
+              "completed",
+              "cancelled",
+            ].map((s) => (
+              <option value={s} key={s}>
+                {label(s)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button type="submit">Search</Button>
+      </form>
+      <Notice error={a.error} success={a.success} />
+      <QueryView query={q}>
+        {(d) => (
+          <>
+            {d.items.length ? (
+              <div className="stack">
+                {d.items.map((p) => (
+                  <article className="project" key={p.id}>
+                    <div className="spread">
+                      <h3>{p.title}</h3>
+                      <Badge status={p.status} />
+                    </div>
+                    <p>{p.description}</p>
+                    <p>
+                      {money(p.budget, p.currency)} · Application deadline{" "}
+                      {dateTime(p.application_deadline)}
+                    </p>
+                    {!["cancelled", "completed"].includes(p.status) && (
+                      <Button
+                        variant="danger"
+                        disabled={a.busy}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              "Cancel this project as administrator?",
+                            )
+                          )
+                            void a.run(async () => {
+                              await adminApi.cancel(p.id);
+                              q.refresh();
+                            }, "Project cancelled.");
+                        }}
+                      >
+                        Cancel project
+                      </Button>
+                    )}
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <Empty title="No matching projects" />
+            )}
+            <Pagination
+              page={page}
+              total={d.total}
+              limit={d.limit}
+              setPage={setPage}
+            />
+          </>
+        )}
+      </QueryView>
+    </>
+  );
+}
+export function AdminSkills() {
+  const q = useQuery("admin-skills", () => profileApi.skills()),
+    a = useAction(),
+    [name, setName] = useState(""),
+    [editing, setEditing] = useState<number | null>(null);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) {
+      a.setError("Enter a skill name.");
+      return;
+    }
+    const result = await a.run(() =>
+      editing
+        ? adminApi.editSkill(editing, name.trim())
+        : adminApi.addSkill(name.trim()),
+    );
+    if (result) {
+      setName("");
+      setEditing(null);
+      q.refresh();
+    }
+  }
+  return (
+    <>
+      <Heading
+        title="Skill catalog"
+        description="Add and edit shared skills used in profiles and projects."
+      />
+      <form className="project form" onSubmit={submit}>
+        <label>
+          {editing ? "Edit skill" : "New skill"}
+          <input
+            required
+            maxLength={100}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <Notice error={a.error} />
+        <div className="actions">
+          <Submit busy={a.busy}>
+            {editing ? "Save changes" : "Add skill"}
+          </Submit>
+          {editing && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setEditing(null);
+                setName("");
+              }}
+            >
+              Cancel
+            </Button>
+          )}
+        </div>
+      </form>
+      <QueryView query={q}>
+        {(rows) =>
+          rows.length ? (
+            <div className="project">
+              {rows.map((s) => (
+                <div className="spread" key={s.id}>
+                  <strong>{s.name}</strong>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setEditing(s.id);
+                      setName(s.name);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Empty title="Skill catalog is empty" />
+          )
+        }
+      </QueryView>
+    </>
+  );
+}
