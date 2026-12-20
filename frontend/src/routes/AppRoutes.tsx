@@ -35,6 +35,7 @@ import {
   AdminProjects,
   AdminSkills,
 } from "../pages/admin/AdminPages";
+
 function StatusPage({
   title,
   description,
@@ -56,19 +57,26 @@ function StatusPage({
     </div>
   );
 }
+
 function Protected() {
   const { user, loading, error, refresh } = useAuth();
   const { role } = useParams();
-  if (loading)
+
+  if (loading) {
     return (
       <div className="access">
         <Loading />
       </div>
     );
-  if (!user && error)
+  }
+
+  if (!user && error) {
     return (
       <div className="access">
-        <Logo />
+        <div className="access-top">
+          <Logo />
+          <ThemeToggle />
+        </div>
         <section className="project">
           <Notice error={error} />
           <Button onClick={() => void refresh()}>Retry connection</Button>
@@ -78,23 +86,33 @@ function Protected() {
         </section>
       </div>
     );
+  }
+
   if (!user) return <Navigate to="/login" replace />;
-  if (!["client", "freelancer", "admin"].includes(role || ""))
+
+  const validRoles: Role[] = ["client", "freelancer", "admin"];
+  if (!role || !validRoles.includes(role as Role)) {
     return (
       <StatusPage
         title="Page not found"
         description="This workspace does not exist."
       />
     );
-  if (!user.role.includes(role as Role))
+  }
+
+  const userRoles = Array.isArray(user.role) ? user.role : [];
+  if (!userRoles.includes(role as Role)) {
     return (
       <StatusPage
         title="Not allowed"
         description="Your account does not have access to this workspace."
       />
     );
+  }
+
   return <Outlet />;
 }
+
 function RoleOnly({ allow, children }: { allow: Role[]; children: ReactNode }) {
   const { role } = useParams();
   return allow.includes(role as Role) ? (
@@ -107,15 +125,19 @@ function RoleOnly({ allow, children }: { allow: Role[]; children: ReactNode }) {
     />
   );
 }
+
 const market: Role[] = ["client", "freelancer"];
+
 function ProjectIndex() {
   const { role } = useParams();
   return role === "admin" ? <AdminProjects /> : <MyProjects />;
 }
+
 function DashboardIndex() {
   const { role } = useParams();
   return role === "admin" ? <AdminDashboard /> : <Dashboard />;
 }
+
 export default function AppRoutes() {
   return (
     <Routes>
