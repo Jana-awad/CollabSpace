@@ -1,4 +1,3 @@
-
 import crypto from "node:crypto";
 import jwt, { type SignOptions } from "jsonwebtoken";
 import { AppError } from "../errors/AppError.js";
@@ -38,5 +37,15 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
     throw new AppError(500, "CONFIG_ERROR", "JWT_ACCESS_SECRET is not configured.");
   }
 
-  return jwt.verify(token, secret) as unknown as AccessTokenPayload;
+  const decoded = jwt.verify(token, secret);
+  if (typeof decoded !== "object" || decoded === null) {
+    throw new AppError(401, "INVALID_TOKEN", "Invalid authentication token.");
+  }
+
+  const candidate = decoded as Partial<AccessTokenPayload>;
+  return {
+    sub: Number(candidate.sub),
+    accountId: Number(candidate.accountId),
+    roles: Array.isArray(candidate.roles) ? candidate.roles.map(String) : [],
+  };
 }

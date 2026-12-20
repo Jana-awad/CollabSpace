@@ -47,7 +47,7 @@ function normalizeRoles(raw: unknown): Role[] {
     (r): r is Role => r === "client" || r === "freelancer" || r === "admin",
   );
 
-  return valid.length ? valid : ["freelancer"];
+  return Array.from(new Set(valid));
 }
 
 function splitFullName(fullName?: string): {
@@ -85,7 +85,7 @@ function buildUserFromSession(
       first_name: firstName,
       last_name: lastName,
       email: rawUser.email || fallbackEmail,
-      is_verified: rawUser.is_verified ?? rawUser.emailVerified ?? true,
+      is_verified: rawUser.is_verified ?? rawUser.emailVerified ?? false,
       role: normalizeRoles(rawUser.role ?? rawUser.roles),
     };
   }
@@ -122,7 +122,7 @@ function buildUserFromSession(
     years_of_experience: null,
     availability_status: null,
     is_verified:
-      typeof claims?.emailVerified === "boolean" ? claims.emailVerified : true,
+      typeof claims?.emailVerified === "boolean" ? claims.emailVerified : false,
     created_at: now,
     updated_at: now,
   };
@@ -138,8 +138,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError("");
     try {
       const s = await authApi.refresh();
+      if (s?.accessToken) {
+        setAccessToken(s.accessToken);
+      }
       setUser(buildUserFromSession(s));
     } catch (e) {
+      setAccessToken(null);
       setUser(null);
       if (getAccessToken()) setError(errorMessage(e));
     } finally {
@@ -150,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
     const expire = () => {
+      setAccessToken(null);
       setUser(null);
       setError("");
     };
@@ -165,8 +170,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    await authApi.logout();
-    setUser(null);
+    try {
+      await authApi.logout();
+    } finally {
+      setAccessToken(null);
+      setUser(null);
+      setError("");
+    }
   };
 
   return (

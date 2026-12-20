@@ -150,6 +150,21 @@ export class AuthService {
     return nextSession;
   }
 
+  async getCurrentUser(profileId: number) {
+    const account = await this.repo.findAccountByProfileId(profileId);
+    if (!account || !account.isActive) {
+      throw new AppError(404, "USER_NOT_FOUND", "Account not found.");
+    }
+
+    return {
+      accountId: account.accountId,
+      email: account.email,
+      fullName: account.fullName,
+      roles: account.roles,
+      emailVerified: account.emailVerified,
+    };
+  }
+
   async logout(rawRefreshToken: string | undefined): Promise<void> {
     if (!rawRefreshToken) return;
 

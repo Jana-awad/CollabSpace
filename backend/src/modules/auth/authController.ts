@@ -1,5 +1,6 @@
 // backend/src/modules/auth/authController.ts
 import type { NextFunction, Request, Response } from "express";
+import { AppError } from "../../errors/AppError.js";
 import {
   loginSchema,
   registerSchema,
@@ -71,6 +72,18 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
     const input = loginSchema.parse(req.body);
     const session = await authService.login(input);
     sendSessionResponse(res, 200, session);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function me(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new AppError(401, "UNAUTHORIZED", "Authentication required.");
+    }
+    const user = await authService.getCurrentUser(req.user.profileId);
+    res.status(200).json({ user });
   } catch (err) {
     next(err);
   }
