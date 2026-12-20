@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 import {
   Link,
   useLocation,
@@ -13,11 +13,16 @@ import {
   ThemeToggle,
   Submit,
   Notice,
-  Button,
   LinkButton,
 } from "../../components/common/UI";
-import type { Challenge, Role } from "../../types";
+import type { Role } from "../../types";
 import { roleHome } from "../../utils/format";
+
+interface VerifyState {
+  email?: string;
+  verificationToken?: string;
+}
+
 function AuthFrame({
   title,
   children,
@@ -38,16 +43,27 @@ function AuthFrame({
     </div>
   );
 }
+
 export function Login() {
-  const a = useAction(),
-    navigate = useNavigate();
-  const [email, setEmail] = useState(""),
-    [password, setPassword] = useState("");
-  async function submit(e: FormEvent) {
+  const a = useAction();
+  const navigate = useNavigate();
+  const { setSession } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  
+  async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
-    const c = await a.run(() => authApi.login(email.trim(), password));
-    if (c) navigate("/verify", { state: c });
+    const trimmedEmail = email.trim();
+    const session = await a.run(() =>
+      authApi.login(trimmedEmail, password),
+    );
+    if (session) {
+      setSession(session, trimmedEmail);
+      const primaryRole = session.user?.role?.[0] ?? "freelancer";
+      navigate(roleHome(primaryRole), { replace: true });
+    }
   }
+
   return (
     <AuthFrame title="Welcome back.">
       <p>Sign in to your CollabSpace workspace.</p>
@@ -73,47 +89,57 @@ export function Login() {
           />
         </label>
         <Notice error={a.error} />
-        <Submit busy={a.busy}>Continue</Submit>
+        <Submit busy={a.busy}>Sign in</Submit>
       </form>
+      <p>
+        Need to verify an account? <Link to="/verify">Verify email</Link>
+      </p>
       <p>
         New to CollabSpace? <Link to="/register">Create an account</Link>
       </p>
     </AuthFrame>
   );
 }
+
 export function Register() {
-  const a = useAction(),
-    navigate = useNavigate(),
-    [params] = useSearchParams();
-  const [first, setFirst] = useState(""),
-    [last, setLast] = useState(""),
-    [email, setEmail] = useState(""),
-    [password, setPassword] = useState(""),
-    [confirm, setConfirm] = useState(""),
-    [roles, setRoles] = useState<Role[]>([
-      params.get("role") === "client" ? "client" : "freelancer",
-    ]);
-  async function submit(e: FormEvent) {
+  const a = useAction();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [first, setFirst] = useState("");
+  const [last, setLast] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [role, setRole] = useState<Role>(
+    params.get("role") === "client" ? "client" : "freelancer",
+  );
+
+  async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!roles.length) {
-      a.setError("Select at least one marketplace role.");
-      return;
-    }
     if (password !== confirm) {
       a.setError("Passwords must match.");
       return;
     }
-    const c = await a.run(() =>
+    const fullName = `${first.trim()} ${last.trim()}`.trim();
+    const trimmedEmail = email.trim();
+    const res = await a.run(() =>
       authApi.register({
-        first_name: first.trim(),
-        last_name: last.trim(),
-        email: email.trim(),
+        fullName,
+        email: trimmedEmail,
         password,
-        role: roles,
+        role,
       }),
     );
-    if (c) navigate("/verify", { state: c });
+    if (res) {
+      navigate("/verify", {
+        state: {
+          email: trimmedEmail,
+          verificationToken: res.verificationToken,
+        } satisfies VerifyState,
+      });
+    }
   }
+
   return (
     <AuthFrame title="Create your account.">
       <form onSubmit={submit}>
@@ -149,16 +175,13 @@ export function Register() {
         </label>
         <fieldset>
           <legend>How will you use CollabSpace?</legend>
-          {(["client", "freelancer"] as Role[]).map((r) => (
+          {(["freelancer", "client"] as Role[]).map((r) => (
             <label className="check" key={r}>
               <input
-                type="checkbox"
-                checked={roles.includes(r)}
-                onChange={(e) =>
-                  setRoles((x) =>
-                    e.target.checked ? [...x, r] : x.filter((v) => v !== r),
-                  )
-                }
+                type="radio"
+                name="role"
+                checked={role === r}
+                onChange={() => setRole(r)}
               />
               {r === "client" ? "Hire talent" : "Work as a freelancer"}
             </label>
@@ -194,66 +217,46 @@ export function Register() {
     </AuthFrame>
   );
 }
+
 export function Verify() {
-  const location = useLocation(),
-    navigate = useNavigate(),
-    { setSession } = useAuth(),
-    a = useAction();
-  const [challenge, setChallenge] = useState<Challenge | null>(
-      (location.state as Challenge) || null,
-    ),
-    [code, setCode] = useState("");
-  if (!challenge)
-    return (
-      <AuthFrame title="Verification">
-        <p>Start an authentication request to receive a code.</p>
-        <LinkButton to="/login">Sign in</LinkButton>
-      </AuthFrame>
-    );
-  async function submit(e: FormEvent) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const a = useAction();
+  const state = (location.state as VerifyState | null) || null;
+  const [token, setToken] = useState(state?.verificationToken ?? "");
+
+  async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!challenge) return;
-    const s = await a.run(() => authApi.verify(challenge.challenge_id, code));
-    if (s) {
-      setSession(s);
-      navigate(roleHome(s.user.role[0]), { replace: true });
-    }
-  }
-  async function resend() {
-    if (!challenge) return;
-    const c = await a.run(
-      () => authApi.resend(challenge.challenge_id),
-      "Verification code sent.",
+    const res = await a.run(
+      () => authApi.verifyEmail(token.trim()),
+      "Email verified. You can now sign in.",
     );
-    if (c) {
-      setChallenge(c);
-      setCode("");
+    if (res) {
+      navigate("/login", { replace: true });
     }
   }
+
   return (
-    <AuthFrame title="Check your email.">
-      <p>Enter the one-time code sent to {challenge.email}.</p>
+    <AuthFrame title="Verify your email.">
+      <p>
+        {state?.email
+          ? `Enter the verification token for ${state.email} to activate your account.`
+          : "Enter the verification token to activate your account."}
+      </p>
       <form onSubmit={submit}>
         <label>
-          Verification code
+          Verification token
           <input
-            className="otp"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            maxLength={6}
             required
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="Paste verification token"
           />
         </label>
         <Notice error={a.error} success={a.success} />
-        <Submit busy={a.busy}>Verify & sign in</Submit>
+        <Submit busy={a.busy}>Verify email</Submit>
       </form>
-      <Button variant="outline" disabled={a.busy} onClick={() => void resend()}>
-        Resend code
-      </Button>
-      <Link to="/login">Back to sign in</Link>
+      <LinkButton to="/login">Back to sign in</LinkButton>
     </AuthFrame>
   );
 }
