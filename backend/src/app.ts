@@ -1,12 +1,18 @@
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+
+import projectRouter from "./modules/projects/projects.routes.js";
 import { authRoutes } from "./modules/auth/authRoutes.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import { profileRoutes } from "./modules/profiles/profileRoutes.js";
+
+import swaggerUi from "swagger-ui-express";
+import { swaggerSpec } from "./config/swagger.js";
+
 const app = express();
 
-// credentials: true is required so browsers send the HttpOnly refreshToken cookie.
+// Allowed origins
 const allowedOrigins = [
   process.env.APP_BASE_URL,
   "http://localhost:5174",
@@ -22,6 +28,7 @@ app.use(
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
+
       return callback(new Error(`CORS blocked for origin: ${origin}`));
     },
     credentials: true,
@@ -31,6 +38,13 @@ app.use(
 app.use(express.json());
 app.use(cookieParser());
 
+// Project routes
+app.use("/api/projects", projectRouter);
+
+// Authentication routes
+app.use("/api/auth", authRoutes);
+
+// Health check
 app.get("/api/health", (_req, res) => {
   res.status(200).json({
     message: "CollabSpace API is running",
@@ -39,8 +53,15 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/profiles", profileRoutes);
+// Swagger JSON documentation
+app.get("/api/docs.json", (_req, res) => {
+  res.status(200).json(swaggerSpec);
+});
 
-// Catch-all 404 and centralized error handler must stay at the end of the chain.
+// Swagger UI
+app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+
+// Error handling
 app.use(notFoundHandler);
 app.use(errorHandler);
 
