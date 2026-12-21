@@ -658,16 +658,19 @@ export function Talent() {
     [skillId, setSkillId] = useState(""),
     [page, setPage] = useState(1),
     skills = useQuery("skills", () => profileApi.skills()),
-    q = useQuery("talent-" + JSON.stringify([filter, skillId, page]), (s) =>
-      profileApi.talent(
-        {
-          search: filter,
-          skill_id: skillId ? Number(skillId) : undefined,
-          page,
-          limit: 12,
-        },
-        s,
-      ),
+    q = useQuery(
+      "talent-" + JSON.stringify([filter, skillId, page]),
+
+      (s) =>
+        profileApi.talent(
+          {
+            search: filter,
+            skill_id: skillId ? Number(skillId) : undefined,
+            page,
+            limit: 12,
+          },
+          s,
+        ),
     );
   return (
     <>
@@ -691,6 +694,7 @@ export function Talent() {
           Skill
           <select
             value={skillId}
+            disabled={skills.loading || !!skills.error}
             onChange={(e) => {
               setSkillId(e.target.value);
               setPage(1);
@@ -703,6 +707,16 @@ export function Talent() {
               </option>
             ))}
           </select>
+          {skills.loading && <small>Loading skills...</small>}
+          {skills.error && (
+            <>
+              <Notice error={skills.error} />
+
+              <Button type="button" variant="outline" onClick={skills.refresh}>
+                Retry
+              </Button>
+            </>
+          )}
         </label>
         <Button type="submit">Search</Button>
       </form>
@@ -749,33 +763,80 @@ export function Talent() {
 }
 
 export function PublicProfile() {
-  const { id } = useParams(),
-    q = useQuery("public-profile-" + id, (s) => profileApi.get(Number(id), s));
+  const { id } = useParams();
+
+  const freelancerId = Number(id);
+
+  const validId = Number.isInteger(freelancerId) && freelancerId > 0;
+
+  const q = useQuery(
+    "public-profile-" + id,
+    (s) => profileApi.get(freelancerId, s),
+    validId,
+  );
+
+  if (!validId) {
+    return <Empty title="Invalid freelancer ID" />;
+  }
+
   return (
     <QueryView query={q}>
       {(p) => (
         <>
+          <LinkButton to="/client/talent" outline>
+            Back to talent discovery
+          </LinkButton>
+
           <Heading
             title={fullName(p)}
             description={p.professional_title || "Freelancer"}
           />
+
+          {/* Professional profile */}
           <article className="project">
             <Avatar user={p} />
+
             {p.is_verified && <Badge status="verified" />}
+
             <Badge status={p.availability_status || "unavailable"} />
+
             <p className="preserve">{p.bio || "No bio provided."}</p>
+
             <p>{p.years_of_experience ?? 0} years of experience</p>
-            <div className="tags">
-              {p.skills?.map((s) => (
-                <span key={s.skill_id}>
-                  {s.skill?.name || s.skill_id} ·{" "}
-                  {label(s.proficiency_level || "beginner")}
-                </span>
-              ))}
-            </div>
+
+            {/* Freelancer skills */}
+            <h3>Skills</h3>
+
+            {p.skills === undefined ? (
+              <p>Skills are not available yet.</p>
+            ) : p.skills.length > 0 ? (
+              <div className="tags">
+                {p.skills.map((s) => (
+                  <span key={s.skill_id}>
+                    {s.skill?.name || s.skill_id}
+                    {" · "}
+                    {label(s.proficiency_level || "beginner")}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p>No skills added yet.</p>
+            )}
           </article>
-          <Portfolio profile={p} />
-          <ReviewsList profile={p} />
+
+          {/* Freelancer portfolio */}
+          {p.portfolio_items !== undefined ? (
+            <Portfolio profile={p} />
+          ) : (
+            <Empty title="Portfolio is not available yet" />
+          )}
+
+          {/* Freelancer reviews */}
+          {p.reviews !== undefined ? (
+            <ReviewsList profile={p} />
+          ) : (
+            <Empty title="Reviews are not available yet" />
+          )}
         </>
       )}
     </QueryView>
