@@ -203,56 +203,121 @@ function Portfolio({
 function SkillEditor({
   profile,
   skills,
-  refresh,
 }: {
   profile: ProfileDetails;
   skills: Skill[];
-  refresh: () => void;
 }) {
+  const a = useAction();
+
+  const [catalog, setCatalog] = useState(skills);
+
+  const [newSkill, setNewSkill] = useState("");
+
   const [selected, setSelected] = useState<Record<number, Proficiency>>(
-      Object.fromEntries(
-        (profile.skills || []).map((s) => [
-          s.skill_id,
-          s.proficiency_level || "beginner",
-        ]),
-      ),
+    Object.fromEntries(
+      (profile.skills || []).map((s) => [
+        s.skill_id,
+        s.proficiency_level || "beginner",
+      ]),
     ),
-    a = useAction();
+  );
+
+  // CREATE OR REUSE A SKILL
+  async function addSkill() {
+    const name = newSkill.trim();
+
+    if (!name) {
+      a.setError("Please enter a skill name.");
+      return;
+    }
+
+    await a.run(async () => {
+      const skill = await profileApi.createSkill(name);
+
+      // Add skill to the catalog if it does not already exist
+      setCatalog((previous) => {
+        if (previous.some((s) => s.id === skill.id)) {
+          return previous;
+        }
+
+        return [...previous, skill];
+      });
+
+      // Select the skill automatically
+      setSelected((previous) => ({
+        ...previous,
+        [skill.id]: previous[skill.id] || "beginner",
+      }));
+
+      setNewSkill("");
+    }, "Skill added to your selection.");
+  }
+
+  // SAVE PERSONAL SKILLS
+  async function saveSkills(e: FormEvent) {
+    e.preventDefault();
+
+    await a.run(async () => {
+      const data = Object.entries(selected).map(([id, level]) => ({
+        skill_id: Number(id),
+        proficiency_level: level,
+      }));
+
+      await profileApi.setSkills(data);
+    }, "Skills saved successfully.");
+  }
+
   return (
-    <form
-      className="project"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void a.run(async () => {
-          await profileApi.setSkills(
-            Object.entries(selected).map(([id, level]) => ({
-              skill_id: Number(id),
-              proficiency_level: level,
-            })),
-          );
-          refresh();
-        }, "Skills saved.");
-      }}
-    >
+    <form className="project" onSubmit={saveSkills}>
       <h2>Your skills</h2>
-      {skills.map((s) => (
+
+      {/* Create a new skill */}
+      <div className="spread">
+        <input
+          placeholder="Enter a new skill"
+          maxLength={100}
+          value={newSkill}
+          onChange={(e) => setNewSkill(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void addSkill();
+            }
+          }}
+        />
+
+        <Button type="button" disabled={a.busy} onClick={() => void addSkill()}>
+          Add skill
+        </Button>
+      </div>
+
+      {/* Display available skills */}
+      {catalog.map((s) => (
         <div className="spread" key={s.id}>
           <label className="check">
             <input
               type="checkbox"
               checked={s.id in selected}
               onChange={(e) => {
-                if (e.target.checked)
-                  setSelected({ ...selected, [s.id]: "beginner" });
-                else {
-                  const n = { ...selected };
-                  delete n[s.id];
-                  setSelected(n);
+                if (e.target.checked) {
+                  setSelected({
+                    ...selected,
+                    [s.id]: "beginner",
+                  });
+                } else {
+                  const updated = { ...selected };
+
+                  delete updated[s.id];
+
+                  setSelected(updated);
                 }
               }}
             />
+
             {s.name}
           </label>
+
+          {/* Display proficiency if skill is selected */}
           {s.id in selected && (
             <select
               aria-label={s.name + " proficiency"}
@@ -264,15 +329,20 @@ function SkillEditor({
                 })
               }
             >
-              {["beginner", "intermediate", "advanced"].map((l) => (
-                <option key={l}>{l}</option>
+              {["beginner", "intermediate", "advanced"].map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
               ))}
             </select>
           )}
         </div>
       ))}
-      {skills.length === 0 && <p>No skills in the catalog yet.</p>}
+
+      {catalog.length === 0 && <p>No skills in the catalog yet.</p>}
+
       <Notice error={a.error} success={a.success} />
+
       <Submit busy={a.busy}>Save skills</Submit>
     </form>
   );
@@ -484,7 +554,11 @@ export function MyProfile() {
 
   // Retrieve the authenticated user's profile
   const q = useQuery("my-profile", (s) => profileApi.me(s));
-
+  const portfolio = useQuery(
+    "my-portfolio",
+    (s) => profileApi.portfolios.list(s),
+    !!q.data?.role.includes("freelancer"),
+  );
   // Retrieve skills only when profile skills are available
   const skills = useQuery(
     "skill-catalog",
@@ -543,11 +617,7 @@ export function MyProfile() {
                 {p.skills !== undefined ? (
                   <QueryView query={skills}>
                     {(list) => (
-                      <SkillEditor
-                        profile={p}
-                        skills={list}
-                        refresh={q.refresh}
-                      />
+                      <SkillEditor key={p.id} profile={p} skills={list} />
                     )}
                   </QueryView>
                 ) : (
@@ -555,11 +625,18 @@ export function MyProfile() {
                 )}
 
                 {/* Portfolio */}
-                {p.portfolio_items !== undefined ? (
-                  <Portfolio profile={p} editable refresh={q.refresh} />
-                ) : (
-                  <Empty title="Portfolio is not available yet" />
-                )}
+                <QueryView query={portfolio}>
+                  {(items) => (
+                    <Portfolio
+                      profile={{
+                        ...p,
+                        portfolio_items: items,
+                      }}
+                      editable
+                      refresh={portfolio.refresh}
+                    />
+                  )}
+                </QueryView>
               </>
             )}
 

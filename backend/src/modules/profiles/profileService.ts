@@ -28,8 +28,29 @@ export const getMyProfile = async (userId: number) => {
   if (result.rows.length === 0) {
     throw new AppError(404, "PROFILE_NOT_FOUND", "Profile not found");
   }
+  const profile = result.rows[0];
 
-  return result.rows[0];
+  // Retrieve the user's personal skills
+  const skillsResult = await db.query(
+    `SELECT
+     us.user_id,
+     us.skill_id,
+     us.proficiency_level,
+     json_build_object(
+       'id', s.id,
+       'name', s.name
+     ) AS skill
+   FROM user_skills us
+   JOIN skills s ON us.skill_id = s.id
+   WHERE us.user_id = $1
+   ORDER BY s.name`,
+    [userId],
+  );
+
+  return {
+    ...profile,
+    skills: skillsResult.rows,
+  };
 };
 
 // GET FREELANCER PROFILE BY ID
