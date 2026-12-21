@@ -6,7 +6,7 @@ import projectRouter from "./modules/projects/projects.routes.js";
 import { authRoutes } from "./modules/auth/authRoutes.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import { profileRoutes } from "./modules/profiles/profileRoutes.js";
-
+import portfolioRoutes from "./modules/portfolios/portfolioRoutes.js";
 import swaggerUi from "swagger-ui-express";
 import { swaggerSpec } from "./config/swagger.js";
 
@@ -53,6 +53,7 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/profiles", profileRoutes);
+app.use("/api", portfolioRoutes);
 // Swagger JSON documentation
 app.get("/api/docs.json", (_req, res) => {
   res.status(200).json(swaggerSpec);
