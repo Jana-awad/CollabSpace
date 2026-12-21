@@ -25,6 +25,9 @@ export class ProjectServiceError extends Error {
 // SELECT PROJECTS WITH SKILLS
 // ==============================
 
+// Return the correct project status even if
+// the stored status has not been updated yet.
+
 const projectSelect = `
   SELECT
     p.id,
@@ -36,13 +39,24 @@ const projectSelect = `
     p.currency,
     p.application_deadline,
     p.delivery_deadline,
-    p.status,
+
+    CASE
+      WHEN p.status = 'open'
+        AND p.application_deadline <= statement_timestamp()
+      THEN 'applications_closed'
+      ELSE p.status
+    END AS status,
+
     p.created_at,
     p.updated_at,
+
     COALESCE(
       (
         SELECT json_agg(
-          json_build_object('id', s.id, 'name', s.name)
+          json_build_object(
+            'id', s.id,
+            'name', s.name
+          )
           ORDER BY s.name
         )
         FROM project_skills ps
@@ -51,6 +65,7 @@ const projectSelect = `
       ),
       '[]'::json
     ) AS skills
+
   FROM projects p
 `;
 
@@ -58,14 +73,76 @@ const projectSelect = `
 // HELPER FUNCTIONS
 // ==============================
 
+// CS-49: Close projects whose application
+// deadlines have been reached.
+
+export async function closeExpiredProjects() {
+  await db.query(
+    `UPDATE projects
+     SET status = 'applications_closed',
+         updated_at = NOW()
+     WHERE status = 'open'
+     AND application_deadline <= NOW()`,
+  );
+}
+
+// CS-49: Check whether a project
+// is still accepting applications.
+//
+// This function should be called inside
+// the proposal creation transaction.
+
+export async function checkProjectApplications(
+  client: PoolClient,
+  projectId: number,
+) {
+  const result = await client.query(
+    `SELECT id, status
+     FROM projects
+     WHERE id = $1
+     FOR UPDATE`,
+    [projectId],
+  );
+
+  const project = result.rows[0];
+
+  if (!project) {
+    throw new ProjectServiceError("Project not found.", 404);
+  }
+
+  // Only open projects accept applications.
+  if (project.status !== "open") {
+    throw new ProjectServiceError(
+      "This project is not accepting applications.",
+      409,
+    );
+  }
+
+  // Check the current database time after locking.
+  const deadlineResult = await client.query(
+    `SELECT application_deadline > clock_timestamp()
+       AS is_open
+     FROM projects
+     WHERE id = $1`,
+    [projectId],
+  );
+
+  if (!deadlineResult.rows[0].is_open) {
+    throw new ProjectServiceError("The application deadline has passed.", 409);
+  }
+}
+
 // Check that every selected skill exists.
+
 async function checkSkills(client: PoolClient, skillIds: number[]) {
   if (skillIds.length === 0) {
     return;
   }
 
   const result = await client.query(
-    "SELECT id FROM skills WHERE id = ANY($1::int[])",
+    `SELECT id
+     FROM skills
+     WHERE id = ANY($1::int[])`,
     [skillIds],
   );
 
@@ -74,7 +151,8 @@ async function checkSkills(client: PoolClient, skillIds: number[]) {
   }
 }
 
-// Connect each skill to the project.
+// Connect each selected skill to the project.
+
 async function insertSkillLinks(
   client: PoolClient,
   projectId: number,
@@ -82,8 +160,11 @@ async function insertSkillLinks(
 ) {
   for (const skillId of skillIds) {
     await client.query(
-      `INSERT INTO project_skills (project_id, skill_id)
-       VALUES ($1, $2)`,
+      `INSERT INTO project_skills (
+        project_id,
+        skill_id
+      )
+      VALUES ($1, $2)`,
       [projectId, skillId],
     );
   }
@@ -94,6 +175,9 @@ async function insertSkillLinks(
 // ==============================
 
 export async function listProjects() {
+  // Close expired applications first.
+  await closeExpiredProjects();
+
   const result = await db.query(
     `${projectSelect}
      ORDER BY p.created_at DESC`,
@@ -107,6 +191,8 @@ export async function listProjects() {
 // ==============================
 
 export async function listMyProjects(clientId: number) {
+  await closeExpiredProjects();
+
   const result = await db.query(
     `${projectSelect}
      WHERE p.client_id = $1
@@ -122,6 +208,8 @@ export async function listMyProjects(clientId: number) {
 // ==============================
 
 export async function getProjectById(projectId: number) {
+  await closeExpiredProjects();
+
   const result = await db.query(
     `${projectSelect}
      WHERE p.id = $1`,
@@ -149,7 +237,9 @@ export async function createProject(
     // Check that the selected skills exist.
     await checkSkills(client, project.skill_ids);
 
-    // Insert the new project.
+    // Insert the project only if
+    // its application deadline is still valid.
+
     const result = await client.query(
       `INSERT INTO projects (
         client_id,
@@ -161,7 +251,11 @@ export async function createProject(
         application_deadline,
         delivery_deadline
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      SELECT
+        $1, $2, $3, $4, $5, $6,
+        $7::timestamptz,
+        $8::timestamptz
+      WHERE $7::timestamptz > clock_timestamp()
       RETURNING id`,
       [
         clientId,
@@ -175,15 +269,23 @@ export async function createProject(
       ],
     );
 
+    if (result.rows.length === 0) {
+      throw new ProjectServiceError(
+        "Application deadline must be in the future.",
+        400,
+      );
+    }
+
     // Get the new project ID.
     const projectId = result.rows[0].id;
 
-    // Connect the selected skills to the project.
+    // Connect skills to the project.
     await insertSkillLinks(client, projectId, project.skill_ids);
 
-    // Retrieve the created project with its skills.
+    // Retrieve the created project.
     const createdProject = await client.query(
-      `${projectSelect} WHERE p.id = $1`,
+      `${projectSelect}
+       WHERE p.id = $1`,
       [projectId],
     );
 
@@ -192,8 +294,9 @@ export async function createProject(
 
     return createdProject.rows[0];
   } catch (error) {
-    // Undo all changes if something fails.
+    // Undo changes if something fails.
     await client.query("ROLLBACK");
+
     throw error;
   } finally {
     // Release the database connection.
@@ -210,17 +313,20 @@ export async function updateProject(
   projectId: number,
   changes: UpdateProjectData,
 ) {
+  // Update expired application statuses.
+  await closeExpiredProjects();
+
   const client = await db.connect();
 
   try {
-    // Start a transaction.
     await client.query("BEGIN");
 
     // Find the project and check ownership.
     const result = await client.query(
       `SELECT *
        FROM projects
-       WHERE id = $1 AND client_id = $2
+       WHERE id = $1
+       AND client_id = $2
        FOR UPDATE`,
       [projectId, clientId],
     );
@@ -229,6 +335,11 @@ export async function updateProject(
 
     if (!existingProject) {
       throw new ProjectServiceError("Project not found.", 404);
+    }
+
+    // CS-49: Only open projects can be edited.
+    if (existingProject.status !== "open") {
+      throw new ProjectServiceError("Only open projects can be edited.", 409);
     }
 
     // Retrieve the existing project skills.
@@ -241,14 +352,16 @@ export async function updateProject(
 
     const existingSkills = skillsResult.rows.map((row) => row.skill_id);
 
-    // Combine existing project data with new changes.
+    // Combine existing project data
+    // with the new changes.
+
     const updatedData = {
       ...existingProject,
       ...changes,
       skill_ids: changes.skill_ids ?? existingSkills,
     };
 
-    // Validate the complete updated project using our DTO.
+    // Validate the complete project using DTO.
     const validated = createProjectSchema.safeParse(updatedData);
 
     if (!validated.success) {
@@ -257,11 +370,14 @@ export async function updateProject(
 
     const project = validated.data;
 
-    // Check that the selected skills exist.
+    // Check that selected skills exist.
     await checkSkills(client, project.skill_ids);
 
-    // Update the project.
-    await client.query(
+    // CS-49: Update only if the original
+    // application deadline has not passed.
+    // The new deadline must also be in the future.
+
+    const updateResult = await client.query(
       `UPDATE projects
        SET title = $1,
            description = $2,
@@ -271,7 +387,12 @@ export async function updateProject(
            application_deadline = $6,
            delivery_deadline = $7,
            updated_at = NOW()
-       WHERE id = $8 AND client_id = $9`,
+       WHERE id = $8
+       AND client_id = $9
+       AND status = 'open'
+       AND application_deadline > clock_timestamp()
+       AND $6::timestamptz > clock_timestamp()
+       RETURNING id`,
       [
         project.title,
         project.description,
@@ -285,31 +406,41 @@ export async function updateProject(
       ],
     );
 
-    // Replace skills only if new skills were provided.
+    if (updateResult.rows.length === 0) {
+      throw new ProjectServiceError(
+        "The application deadline has passed.",
+        409,
+      );
+    }
+
+    // Replace skills only when new skills
+    // are provided by the client.
+
     if (changes.skill_ids !== undefined) {
-      // Remove the old skill links.
+      // Remove old skill links.
       await client.query(
         `DELETE FROM project_skills
          WHERE project_id = $1`,
         [projectId],
       );
 
-      // Insert the new skill links.
+      // Insert new skill links.
       await insertSkillLinks(client, projectId, project.skill_ids);
     }
 
     // Retrieve the updated project.
     const updatedProject = await client.query(
-      `${projectSelect} WHERE p.id = $1`,
+      `${projectSelect}
+       WHERE p.id = $1`,
       [projectId],
     );
 
-    // Save all changes.
     await client.query("COMMIT");
 
     return updatedProject.rows[0];
   } catch (error) {
     await client.query("ROLLBACK");
+
     throw error;
   } finally {
     client.release();
@@ -321,17 +452,20 @@ export async function updateProject(
 // ==============================
 
 export async function deleteProject(clientId: number, projectId: number) {
+  // Update expired application statuses.
+  await closeExpiredProjects();
+
   const client = await db.connect();
 
   try {
-    // Start a transaction.
     await client.query("BEGIN");
 
-    // Check project ownership.
+    // Find the project and check ownership.
     const result = await client.query(
       `SELECT id, status
        FROM projects
-       WHERE id = $1 AND client_id = $2
+       WHERE id = $1
+       AND client_id = $2
        FOR UPDATE`,
       [projectId, clientId],
     );
@@ -342,7 +476,7 @@ export async function deleteProject(clientId: number, projectId: number) {
       throw new ProjectServiceError("Project not found.", 404);
     }
 
-    // Prevent deleting ongoing or completed projects.
+    // Prevent deleting ongoing and completed projects.
     if (project.status === "in_progress" || project.status === "completed") {
       throw new ProjectServiceError(
         "Ongoing or completed projects cannot be deleted.",
@@ -352,7 +486,8 @@ export async function deleteProject(clientId: number, projectId: number) {
 
     // Check whether a proposal has been accepted.
     const proposals = await client.query(
-      `SELECT id FROM proposals
+      `SELECT id
+       FROM proposals
        WHERE project_id = $1
        AND status = 'accepted'
        LIMIT 1`,
@@ -369,17 +504,18 @@ export async function deleteProject(clientId: number, projectId: number) {
     // Delete the project.
     const deleted = await client.query(
       `DELETE FROM projects
-       WHERE id = $1 AND client_id = $2
+       WHERE id = $1
+       AND client_id = $2
        RETURNING id`,
       [projectId, clientId],
     );
 
-    // Save the changes.
     await client.query("COMMIT");
 
     return deleted.rowCount === 1;
   } catch (error) {
     await client.query("ROLLBACK");
+
     throw error;
   } finally {
     client.release();
