@@ -28,7 +28,7 @@ export const profileApi = {
   me: (s?: AbortSignal) =>
     get<UserInfo & Partial<Profile>>("/profiles/me", undefined, s),
   get: (id: number, s?: AbortSignal) =>
-    get<Profile>(`/profiles/${id}`, undefined, s),
+    get<PublicUser & Partial<Profile>>(`/profiles/${id}`, undefined, s),
   update: (body: ProfileInput) => patch<UserInfo>("/profiles/me", body),
   skills: (s?: AbortSignal) => get<Skill[]>("/skills", undefined, s),
 
