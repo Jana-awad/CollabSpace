@@ -9,7 +9,7 @@ import { profileRoutes } from "./modules/profiles/profileRoutes.js";
 import portfolioRoutes from "./modules/portfolios/portfolioRoutes.js";
 import swaggerUi from "swagger-ui-express";
 import { swaggerSpec } from "./config/swagger.js";
-
+import skillRoutes from "./modules/skills/skillRoutes.js";
 const app = express();
 
 // Allowed origins
@@ -54,6 +54,7 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/profiles", profileRoutes);
 app.use("/api", portfolioRoutes);
+app.use("/api", skillRoutes);
 // Swagger JSON documentation
 app.get("/api/docs.json", (_req, res) => {
   res.status(200).json(swaggerSpec);
