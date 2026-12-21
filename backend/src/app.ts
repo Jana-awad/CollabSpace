@@ -1,12 +1,13 @@
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+
 import projectRouter from "./modules/projects/projects.routes.js";
 import { authRoutes } from "./modules/auth/authRoutes.js";
-import {
-  errorHandler,
-  notFoundHandler,
-} from "./middlewares/errorHandler.js";
+import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
+
+import swaggerUi from "swagger-ui-express";
+import { swaggerSpec } from "./config/swagger.js";
 
 const app = express();
 
@@ -48,6 +49,14 @@ app.get("/api/health", (_req, res) => {
     message: "CollabSpace API is running",
   });
 });
+
+// Swagger JSON documentation
+app.get("/api/docs.json", (_req, res) => {
+  res.status(200).json(swaggerSpec);
+});
+
+// Swagger UI
+app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // Error handling
 app.use(notFoundHandler);
