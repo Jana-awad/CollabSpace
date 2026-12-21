@@ -1,5 +1,13 @@
 import type { Request, Response } from "express";
+import { ZodError } from "zod";
 
+// Import validation schemas from DTO.
+import {
+  createProjectSchema,
+  updateProjectSchema,
+} from "../../dto/projectValidation.js";
+
+// Import service functions.
 import {
   createProject as createProjectService,
   deleteProject as deleteProjectService,
@@ -10,7 +18,11 @@ import {
   updateProject as updateProjectService,
 } from "./projects.service.js";
 
-// Get the authenticated client's profile ID
+// ==============================
+// HELPER FUNCTIONS
+// ==============================
+
+// Get the authenticated client's profile ID.
 function getClientId(req: Request): number {
   const user = req.user;
 
@@ -25,7 +37,7 @@ function getClientId(req: Request): number {
   return user.profileId;
 }
 
-// Get and validate the project ID
+// Get and validate the project ID.
 function getProjectId(req: Request): number {
   const projectId = Number(req.params.id);
 
@@ -36,14 +48,26 @@ function getProjectId(req: Request): number {
   return projectId;
 }
 
-// Handle errors
+// ==============================
+// ERROR HANDLING
+// ==============================
+
 function sendError(res: Response, error: unknown) {
+  // Handle DTO validation errors.
+  if (error instanceof ZodError) {
+    return res.status(400).json({
+      message: error.issues[0].message,
+    });
+  }
+
+  // Handle service errors.
   if (error instanceof ProjectServiceError) {
     return res.status(error.statusCode).json({
       message: error.message,
     });
   }
 
+  // Handle unexpected errors.
   console.error(error);
 
   return res.status(500).json({
@@ -51,7 +75,10 @@ function sendError(res: Response, error: unknown) {
   });
 }
 
-// List all projects
+// ==============================
+// 1. LIST ALL PROJECTS
+// ==============================
+
 export async function listProjects(_req: Request, res: Response) {
   try {
     const projects = await listProjectsService();
@@ -62,7 +89,10 @@ export async function listProjects(_req: Request, res: Response) {
   }
 }
 
-// List the authenticated client's projects
+// ==============================
+// 2. LIST MY PROJECTS
+// ==============================
+
 export async function listMyProjects(req: Request, res: Response) {
   try {
     const clientId = getClientId(req);
@@ -75,7 +105,10 @@ export async function listMyProjects(req: Request, res: Response) {
   }
 }
 
-// Get a specific project by ID
+// ==============================
+// 3. GET PROJECT BY ID
+// ==============================
+
 export async function getProject(req: Request, res: Response) {
   try {
     const projectId = getProjectId(req);
@@ -94,12 +127,20 @@ export async function getProject(req: Request, res: Response) {
   }
 }
 
-// Create a new project
+// ==============================
+// 4. CREATE PROJECT
+// ==============================
+
 export async function createProject(req: Request, res: Response) {
   try {
+    // Get the authenticated client ID.
     const clientId = getClientId(req);
 
-    const project = await createProjectService(clientId, req.body);
+    // Validate the request body using DTO.
+    const data = createProjectSchema.parse(req.body);
+
+    // Send validated data to the service.
+    const project = await createProjectService(clientId, data);
 
     return res.status(201).json(project);
   } catch (error) {
@@ -107,13 +148,23 @@ export async function createProject(req: Request, res: Response) {
   }
 }
 
-// Update an existing project
+// ==============================
+// 5. UPDATE PROJECT
+// ==============================
+
 export async function updateProject(req: Request, res: Response) {
   try {
+    // Get the authenticated client ID.
     const clientId = getClientId(req);
+
+    // Get the project ID from the URL.
     const projectId = getProjectId(req);
 
-    const project = await updateProjectService(clientId, projectId, req.body);
+    // Validate the request body using DTO.
+    const data = updateProjectSchema.parse(req.body);
+
+    // Send validated changes to the service.
+    const project = await updateProjectService(clientId, projectId, data);
 
     return res.status(200).json(project);
   } catch (error) {
@@ -121,7 +172,10 @@ export async function updateProject(req: Request, res: Response) {
   }
 }
 
-// Delete an existing project
+// ==============================
+// 6. DELETE PROJECT
+// ==============================
+
 export async function deleteProject(req: Request, res: Response) {
   try {
     const clientId = getClientId(req);

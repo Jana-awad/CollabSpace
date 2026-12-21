@@ -1,56 +1,11 @@
-import { z } from "zod";
 import type { PoolClient } from "pg";
 import { db } from "../../config/database.js";
 
-// ==============================
-// VALIDATION
-// ==============================
-
-// Validate skill IDs and prevent duplicates.
-const skillIdsSchema = z
-  .array(z.coerce.number().int().positive())
-  .refine((ids) => new Set(ids).size === ids.length, {
-    message: "A skill can only be selected once.",
-  });
-
-// Project fields.
-const projectSchema = z.object({
-  title: z.string().trim().min(1).max(200),
-  description: z.string().trim().min(1),
-  category: z.string().trim().min(1).max(100),
-  budget: z.coerce.number().positive(),
-  currency: z.string().trim().length(3),
-  application_deadline: z.coerce.date(),
-  delivery_deadline: z.coerce.date(),
-  skill_ids: skillIdsSchema,
-});
-
-// Validation when creating a project.
-const createProjectSchema = projectSchema
-  .extend({
-    currency: z.string().trim().length(3).default("USD"),
-    skill_ids: skillIdsSchema.default([]),
-  })
-  .superRefine((project, context) => {
-    if (project.application_deadline <= new Date()) {
-      context.addIssue({
-        code: "custom",
-        path: ["application_deadline"],
-        message: "Application deadline must be in the future.",
-      });
-    }
-
-    if (project.delivery_deadline <= project.application_deadline) {
-      context.addIssue({
-        code: "custom",
-        path: ["delivery_deadline"],
-        message: "Delivery deadline must be after application deadline.",
-      });
-    }
-  });
-
-// Allow the client to update only selected fields.
-const updateProjectSchema = projectSchema.partial();
+import {
+  createProjectSchema,
+  type CreateProjectData,
+  type UpdateProjectData,
+} from "../../dto/projectValidation.js";
 
 // ==============================
 // CUSTOM ERROR
@@ -180,16 +135,10 @@ export async function getProjectById(projectId: number) {
 // 4. CREATE PROJECT
 // ==============================
 
-export async function createProject(clientId: number, input: unknown) {
-  // Validate the received data.
-  const parsed = createProjectSchema.safeParse(input);
-
-  if (!parsed.success) {
-    throw new ProjectServiceError(parsed.error.issues[0].message, 400);
-  }
-
-  const project = parsed.data;
-
+export async function createProject(
+  clientId: number,
+  project: CreateProjectData,
+) {
   // Get a database connection.
   const client = await db.connect();
 
@@ -197,10 +146,10 @@ export async function createProject(clientId: number, input: unknown) {
     // Start a transaction.
     await client.query("BEGIN");
 
-    // Check the selected skills.
+    // Check that the selected skills exist.
     await checkSkills(client, project.skill_ids);
 
-    // Insert the project.
+    // Insert the new project.
     const result = await client.query(
       `INSERT INTO projects (
         client_id,
@@ -229,10 +178,10 @@ export async function createProject(clientId: number, input: unknown) {
     // Get the new project ID.
     const projectId = result.rows[0].id;
 
-    // Connect the selected skills.
+    // Connect the selected skills to the project.
     await insertSkillLinks(client, projectId, project.skill_ids);
 
-    // Retrieve the created project.
+    // Retrieve the created project with its skills.
     const createdProject = await client.query(
       `${projectSelect} WHERE p.id = $1`,
       [projectId],
@@ -259,19 +208,12 @@ export async function createProject(clientId: number, input: unknown) {
 export async function updateProject(
   clientId: number,
   projectId: number,
-  input: unknown,
+  changes: UpdateProjectData,
 ) {
-  // Validate the received changes.
-  const parsed = updateProjectSchema.safeParse(input);
-
-  if (!parsed.success) {
-    throw new ProjectServiceError(parsed.error.issues[0].message, 400);
-  }
-
-  const changes = parsed.data;
   const client = await db.connect();
 
   try {
+    // Start a transaction.
     await client.query("BEGIN");
 
     // Find the project and check ownership.
@@ -289,7 +231,7 @@ export async function updateProject(
       throw new ProjectServiceError("Project not found.", 404);
     }
 
-    // Retrieve the existing skills.
+    // Retrieve the existing project skills.
     const skillsResult = await client.query(
       `SELECT skill_id
        FROM project_skills
@@ -299,14 +241,14 @@ export async function updateProject(
 
     const existingSkills = skillsResult.rows.map((row) => row.skill_id);
 
-    // Combine old project data with the new changes.
+    // Combine existing project data with new changes.
     const updatedData = {
       ...existingProject,
       ...changes,
       skill_ids: changes.skill_ids ?? existingSkills,
     };
 
-    // Validate the complete updated project.
+    // Validate the complete updated project using our DTO.
     const validated = createProjectSchema.safeParse(updatedData);
 
     if (!validated.success) {
@@ -315,6 +257,7 @@ export async function updateProject(
 
     const project = validated.data;
 
+    // Check that the selected skills exist.
     await checkSkills(client, project.skill_ids);
 
     // Update the project.
@@ -344,12 +287,14 @@ export async function updateProject(
 
     // Replace skills only if new skills were provided.
     if (changes.skill_ids !== undefined) {
+      // Remove the old skill links.
       await client.query(
         `DELETE FROM project_skills
          WHERE project_id = $1`,
         [projectId],
       );
 
+      // Insert the new skill links.
       await insertSkillLinks(client, projectId, project.skill_ids);
     }
 
@@ -359,6 +304,7 @@ export async function updateProject(
       [projectId],
     );
 
+    // Save all changes.
     await client.query("COMMIT");
 
     return updatedProject.rows[0];
@@ -378,6 +324,7 @@ export async function deleteProject(clientId: number, projectId: number) {
   const client = await db.connect();
 
   try {
+    // Start a transaction.
     await client.query("BEGIN");
 
     // Check project ownership.
@@ -427,6 +374,7 @@ export async function deleteProject(clientId: number, projectId: number) {
       [projectId, clientId],
     );
 
+    // Save the changes.
     await client.query("COMMIT");
 
     return deleted.rowCount === 1;
