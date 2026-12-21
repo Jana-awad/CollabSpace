@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
-import { profileApi } from "../../api/profiles";
+import { profileApi, type ProfileInput } from "../../api/profiles";
 import { useAuth } from "../../context/AuthContext";
 import { useQuery } from "../../hooks/useQuery";
 import { useAction } from "../../hooks/useAction";
@@ -25,8 +25,11 @@ import type {
   Proficiency,
   Availability,
   Role,
+  UserInfo,
+  PublicUser,
 } from "../../types";
 
+type ProfileDetails = PublicUser & Partial<Profile>;
 function PortfolioForm({
   item,
   onSaved,
@@ -119,7 +122,7 @@ function Portfolio({
   editable = false,
   refresh,
 }: {
-  profile: Profile;
+  profile: ProfileDetails;
   editable?: boolean;
   refresh?: () => void;
 }) {
@@ -202,7 +205,7 @@ function SkillEditor({
   skills,
   refresh,
 }: {
-  profile: Profile;
+  profile: ProfileDetails;
   skills: Skill[];
   refresh: () => void;
 }) {
@@ -275,15 +278,12 @@ function SkillEditor({
   );
 }
 
-function ProfileForm({
-  profile,
-  refresh,
-}: {
-  profile: Profile;
-  refresh: () => void;
-}) {
-  const { user, setSession } = useAuth();
+function ProfileForm({ profile }: { profile: UserInfo }) {
+  const { setSession } = useAuth();
   const a = useAction();
+
+  const [savedProfile, setSavedProfile] = useState(profile);
+
   const [form, setForm] = useState({
     first_name: profile.first_name,
     last_name: profile.last_name,
@@ -293,39 +293,70 @@ function ProfileForm({
     years_of_experience: String(profile.years_of_experience ?? 0),
     availability_status: profile.availability_status || "available",
   });
-  const freelancer = user?.role.includes("freelancer");
+
+  const freelancer = profile.role.includes("freelancer");
+
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (
-      !form.first_name.trim() ||
-      !form.last_name.trim() ||
-      (form.profile_image_url && !safeUrl(form.profile_image_url))
-    ) {
-      a.setError("Enter a valid name and profile image URL.");
+
+    // Validate required names
+    if (!form.first_name.trim() || !form.last_name.trim()) {
+      a.setError("First name and last name are required.");
       return;
     }
+
+    // Validate image URL
+    if (
+      form.profile_image_url.trim() &&
+      !safeUrl(form.profile_image_url.trim())
+    ) {
+      a.setError("Enter a valid profile image URL.");
+      return;
+    }
+
+    // Fields shared between clients and freelancers
+    const body: ProfileInput = {
+      first_name: form.first_name.trim(),
+      last_name: form.last_name.trim(),
+      profile_image_url: form.profile_image_url.trim() || null,
+      bio: form.bio.trim() || null,
+    };
+
+    // Professional fields for freelancers only
+    if (freelancer) {
+      const years = Number(form.years_of_experience);
+
+      if (
+        !form.years_of_experience.trim() ||
+        !Number.isInteger(years) ||
+        years < 0
+      ) {
+        a.setError("Enter valid years of experience.");
+        return;
+      }
+
+      body.professional_title = form.professional_title.trim() || null;
+
+      body.years_of_experience = years;
+
+      body.availability_status = form.availability_status as Availability;
+    }
+
+    // Update profile through the backend API
     await a.run(async () => {
-      const updated = await profileApi.update({
-        ...form,
-        first_name: form.first_name.trim(),
-        last_name: form.last_name.trim(),
-        profile_image_url: form.profile_image_url || null,
-        bio: form.bio || null,
-        professional_title: form.professional_title || null,
-        years_of_experience: Number(form.years_of_experience),
-        availability_status: form.availability_status as Availability,
-      });
+      const updated = await profileApi.update(body);
+
+      setSavedProfile(updated);
       setSession({ user: updated });
-      refresh();
-    }, "Profile updated.");
+    }, "Profile updated successfully.");
   }
   return (
     <form className="project form" onSubmit={submit}>
       <div className="person">
-        <Avatar user={profile} />
+        <Avatar user={savedProfile} />
         <div>
-          <h2>{fullName(profile)}</h2>
-          {profile.is_verified && <Badge status="verified" />}
+          <h2>{fullName(savedProfile)}</h2>
+          {savedProfile.is_verified && <Badge status="verified" />}
         </div>
       </div>
       <div className="form-grid">
@@ -350,7 +381,7 @@ function ProfileForm({
       </div>
       <label>
         Email
-        <input disabled value={user?.email || ""} />
+        <input disabled value={savedProfile.email} />
       </label>
       <label>
         Profile image URL
@@ -419,7 +450,7 @@ function ProfileForm({
   );
 }
 
-function ReviewsList({ profile }: { profile: Profile }) {
+function ReviewsList({ profile }: { profile: ProfileDetails }) {
   return (
     <>
       <h2>
@@ -449,15 +480,22 @@ function ReviewsList({ profile }: { profile: Profile }) {
 }
 
 export function MyProfile() {
-  const { user } = useAuth(),
-    q = useQuery("my-profile", (s) => profileApi.me(s)),
-    skills = useQuery(
-      "skill-catalog",
-      () => profileApi.skills(),
-      !!user?.role.includes("freelancer"),
-    ),
-    a = useAction();
+  const { user } = useAuth();
+
+  // Retrieve the authenticated user's profile
+  const q = useQuery("my-profile", (s) => profileApi.me(s));
+
+  // Retrieve skills only when profile skills are available
+  const skills = useQuery(
+    "skill-catalog",
+    () => profileApi.skills(),
+    !!q.data?.role.includes("freelancer") && q.data?.skills !== undefined,
+  );
+
+  const a = useAction();
+
   const other: Role = user?.role.includes("client") ? "freelancer" : "client";
+
   const roleSwitchAvailable = false;
 
   return (
@@ -466,22 +504,29 @@ export function MyProfile() {
         title="Your profile"
         description="Manage your details and professional experience."
       />
+
       <QueryView query={q}>
         {(p) => (
           <>
-            <ProfileForm profile={p} refresh={q.refresh} />
+            {/* Shared profile editor */}
+            <ProfileForm key={p.id} profile={p} />
+
+            {/* Enable another role */}
             {user?.role.length === 1 && !user.role.includes("admin") && (
               <div className="project">
                 <h3>Enable {other} workspace</h3>
+
                 <p>Use both marketplace roles with the same account.</p>
+
                 <Notice error={a.error} success={a.success} />
+
                 <Button
                   variant="outline"
                   disabled={!roleSwitchAvailable || a.busy}
                   onClick={() =>
                     void a.run(async () => {
                       throw new Error(
-                        "Role switching is deferred to CS-17 and is not available on this backend.",
+                        "Role switching is not available on this backend yet.",
                       );
                     })
                   }
@@ -490,28 +535,46 @@ export function MyProfile() {
                 </Button>
               </div>
             )}
-            {user?.role.includes("freelancer") && (
+
+            {/* Freelancer-specific sections */}
+            {p.role.includes("freelancer") && (
               <>
-                <QueryView query={skills}>
-                  {(list) => (
-                    <SkillEditor
-                      profile={p}
-                      skills={list}
-                      refresh={q.refresh}
-                    />
-                  )}
-                </QueryView>
-                <Portfolio profile={p} editable refresh={q.refresh} />
+                {/* Skills */}
+                {p.skills !== undefined ? (
+                  <QueryView query={skills}>
+                    {(list) => (
+                      <SkillEditor
+                        profile={p}
+                        skills={list}
+                        refresh={q.refresh}
+                      />
+                    )}
+                  </QueryView>
+                ) : (
+                  <Empty title="Profile skills are not available yet" />
+                )}
+
+                {/* Portfolio */}
+                {p.portfolio_items !== undefined ? (
+                  <Portfolio profile={p} editable refresh={q.refresh} />
+                ) : (
+                  <Empty title="Portfolio is not available yet" />
+                )}
               </>
             )}
-            <ReviewsList profile={p} />
+
+            {/* Reviews */}
+            {p.reviews !== undefined ? (
+              <ReviewsList profile={p} />
+            ) : (
+              <Empty title="Reviews are not available yet" />
+            )}
           </>
         )}
       </QueryView>
     </>
   );
 }
-
 export function Talent() {
   const [search, setSearch] = useState(""),
     [filter, setFilter] = useState(""),
