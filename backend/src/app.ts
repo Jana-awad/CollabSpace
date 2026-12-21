@@ -3,6 +3,8 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { authRoutes } from "./modules/auth/authRoutes.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
+import swaggerUi from "swagger-ui-express";
+import { swaggerSpec } from "./config/swagger.js";
 
 const app = express();
 
@@ -38,6 +40,13 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+
+
+app.get("/api/docs.json", (_req, res) => {
+  res.status(200).json(swaggerSpec);
+});
+
+app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // Catch-all 404 and centralized error handler must stay at the end of the chain.
 app.use(notFoundHandler);
