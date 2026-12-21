@@ -1,4 +1,5 @@
 import { Router } from "express";
+
 import {
   createProject,
   deleteProject,
@@ -8,13 +9,49 @@ import {
   updateProject,
 } from "./projects.controller.js";
 
+import {
+  requireAuth,
+  requireRoles,
+} from "../../middlewares/authMiddleware.js";
+
 const projectRouter = Router();
 
+// List all projects
 projectRouter.get("/", listProjects);
-projectRouter.get("/mine", listMyProjects);
+
+// List the client's own projects
+projectRouter.get(
+  "/mine",
+  requireAuth,
+  requireRoles("client"),
+  listMyProjects
+);
+
+// Get a specific project
 projectRouter.get("/:id", getProject);
-projectRouter.post("/", createProject);
-projectRouter.patch("/:id", updateProject);
-projectRouter.delete("/:id", deleteProject);
+
+// Create a project
+projectRouter.post(
+  "/",
+  requireAuth,
+  requireRoles("client"),
+  createProject
+);
+
+// Update a project
+projectRouter.patch(
+  "/:id",
+  requireAuth,
+  requireRoles("client"),
+  updateProject
+);
+
+// Delete a project
+projectRouter.delete(
+  "/:id",
+  requireAuth,
+  requireRoles("client"),
+  deleteProject
+);
 
 export default projectRouter;
