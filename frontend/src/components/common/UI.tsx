@@ -225,7 +225,8 @@ export function Avatar({
   > | null;
 }) {
   const url = safeUrl(user?.profile_image_url);
-  const initials = `${user?.first_name?.trim()?.[0] ?? ""}${user?.last_name?.trim()?.[0] ?? ""}`.toUpperCase();
+  const initials =
+    `${user?.first_name?.trim()?.[0] ?? ""}${user?.last_name?.trim()?.[0] ?? ""}`.toUpperCase();
 
   return (
     <span className="avatar" aria-label={fullName(user as PublicUser | null)}>
@@ -258,7 +259,7 @@ export function Countdown({
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  const left = Math.max(0, Math.floor((Date.parse(deadline) - now) / 1000));
+  const left = Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000));
   const text =
     status !== "open" || !left
       ? "Applications closed"

@@ -35,6 +35,15 @@ export function MyProjects() {
   const active = role === "client" ? "client" : "freelancer";
   const q = useQuery("mine-" + active, (s) => projectsApi.mine(active, s));
   const [status, setStatus] = useState("all");
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTick((previous) => previous + 1);
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, []);
   return (
     <>
       <Heading
@@ -455,6 +464,11 @@ export function Apply() {
         async function submit(e: FormEvent) {
           e.preventDefault();
           if (!allowed || !letter.trim()) return;
+
+          if (!applicationsOpen(item)) {
+            a.setError("The application deadline has passed.");
+            return;
+          }
           const r = await a.run(() =>
             proposalsApi.create(item.id, {
               cover_letter: letter.trim(),
