@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
 import { profileApi } from "../../api/profiles";
-import { authApi } from "../../api/auth";
 import { useAuth } from "../../context/AuthContext";
 import { useQuery } from "../../hooks/useQuery";
 import { useAction } from "../../hooks/useAction";
@@ -27,6 +26,7 @@ import type {
   Availability,
   Role,
 } from "../../types";
+
 function PortfolioForm({
   item,
   onSaved,
@@ -113,6 +113,7 @@ function PortfolioForm({
     </form>
   );
 }
+
 function Portfolio({
   profile,
   editable = false,
@@ -195,6 +196,7 @@ function Portfolio({
     </>
   );
 }
+
 function SkillEditor({
   profile,
   skills,
@@ -272,6 +274,7 @@ function SkillEditor({
     </form>
   );
 }
+
 function ProfileForm({
   profile,
   refresh,
@@ -415,6 +418,7 @@ function ProfileForm({
     </form>
   );
 }
+
 function ReviewsList({ profile }: { profile: Profile }) {
   return (
     <>
@@ -443,8 +447,9 @@ function ReviewsList({ profile }: { profile: Profile }) {
     </>
   );
 }
+
 export function MyProfile() {
-  const { user, setSession } = useAuth(),
+  const { user } = useAuth(),
     q = useQuery("my-profile", (s) => profileApi.me(s)),
     skills = useQuery(
       "skill-catalog",
@@ -453,6 +458,8 @@ export function MyProfile() {
     ),
     a = useAction();
   const other: Role = user?.role.includes("client") ? "freelancer" : "client";
+  const roleSwitchAvailable = false;
+
   return (
     <>
       <Heading
@@ -469,14 +476,14 @@ export function MyProfile() {
                 <p>Use both marketplace roles with the same account.</p>
                 <Notice error={a.error} success={a.success} />
                 <Button
-                  disabled={a.busy}
+                  variant="outline"
+                  disabled={!roleSwitchAvailable || a.busy}
                   onClick={() =>
                     void a.run(async () => {
-                      setSession(
-                        await authApi.updateRoles([...user.role, other]),
+                      throw new Error(
+                        "Role switching is deferred to CS-17 and is not available on this backend.",
                       );
-                      q.refresh();
-                    }, "Role enabled.")
+                    })
                   }
                 >
                   Enable {other}
@@ -504,6 +511,7 @@ export function MyProfile() {
     </>
   );
 }
+
 export function Talent() {
   const [search, setSearch] = useState(""),
     [filter, setFilter] = useState(""),
@@ -599,6 +607,7 @@ export function Talent() {
     </>
   );
 }
+
 export function PublicProfile() {
   const { id } = useParams(),
     q = useQuery("public-profile-" + id, (s) => profileApi.get(Number(id), s));

@@ -1,5 +1,5 @@
 import { Orbit, Sparkles, Plus } from "lucide-react";
-import { useParams } from "react-router-dom";
+import { Navigate, useParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useQuery } from "../../hooks/useQuery";
 import { projectsApi, proposalsApi, matchesApi } from "../../api/projects";
@@ -11,27 +11,48 @@ import {
 } from "../../components/common/UI";
 import { ProjectCard } from "../../components/common/ProjectCard";
 import type { Role } from "../../types";
+
 export default function Dashboard() {
   const { role } = useParams<{ role: Role }>();
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const active = role === "client" ? "client" : "freelancer";
-  const q = useQuery("dashboard-projects-" + active, (s) =>
-    projectsApi.mine(active, s),
+  const canFetch = Boolean(user && user.is_verified);
+
+  const q = useQuery(
+    "dashboard-projects-" + active,
+    (s) => projectsApi.mine(active, s),
+    canFetch,
   );
   const proposals = useQuery(
     "dashboard-proposals",
     (s) => proposalsApi.mine(s),
-    active === "freelancer",
+    canFetch && active === "freelancer",
   );
   const matches = useQuery(
     "dashboard-matches",
     (s) => matchesApi.projects(s),
-    active === "freelancer",
+    canFetch && active === "freelancer",
   );
+
+  if (loading) return null;
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!user.is_verified) {
+    return (
+      <Navigate
+        to={`/verify?email=${encodeURIComponent(user.email)}`}
+        replace
+      />
+    );
+  }
+
   return (
     <>
       <Heading
-        title={`Welcome, ${user?.first_name || ""}.`}
+        title={`Welcome, ${user.first_name || ""}.`}
         description={
           active === "client"
             ? "Manage your projects and find the right collaborators."

@@ -2,24 +2,55 @@ import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import projectRouter from "./modules/projects/projects.routes.js";
+import { authRoutes } from "./modules/auth/authRoutes.js";
+import {
+  errorHandler,
+  notFoundHandler,
+} from "./middlewares/errorHandler.js";
+
 const app = express();
+
+// Allowed origins
+const allowedOrigins = [
+  process.env.APP_BASE_URL,
+  "http://localhost:5174",
+  "http://localhost:5173",
+]
+  .filter((value): value is string => Boolean(value))
+  .flatMap((value) => value.split(",").map((origin) => origin.trim()))
+  .filter(Boolean);
 
 app.use(
   cors({
-    origin: "http://localhost:5174",
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
     credentials: true,
-  }),
+  })
 );
 
 app.use(express.json());
 app.use(cookieParser());
 
+// Project routes
 app.use("/api/projects", projectRouter);
 
+// Authentication routes
+app.use("/api/auth", authRoutes);
+
+// Health check
 app.get("/api/health", (_req, res) => {
   res.status(200).json({
     message: "CollabSpace API is running",
   });
 });
+
+// Error handling
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 export default app;

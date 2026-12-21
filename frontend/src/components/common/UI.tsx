@@ -14,6 +14,7 @@ import {
 import { useTheme } from "../../context/ThemeContext";
 import { dateTime, label, safeUrl, fullName } from "../../utils/format";
 import type { PublicUser, Skill } from "../../types";
+
 export function Logo() {
   return (
     <Link className="logo" to="/" aria-label="CollabSpace home">
@@ -22,6 +23,7 @@ export function Logo() {
     </Link>
   );
 }
+
 export function ThemeToggle() {
   const { theme, toggle } = useTheme();
   return (
@@ -39,6 +41,7 @@ export function ThemeToggle() {
     </button>
   );
 }
+
 export function Heading({
   title,
   description,
@@ -58,6 +61,7 @@ export function Heading({
     </header>
   );
 }
+
 export function Button({
   children,
   onClick,
@@ -82,6 +86,7 @@ export function Button({
     </button>
   );
 }
+
 export function LinkButton({
   to,
   children,
@@ -97,6 +102,7 @@ export function LinkButton({
     </Link>
   );
 }
+
 export function Notice({
   error,
   success,
@@ -121,6 +127,7 @@ export function Notice({
     </>
   );
 }
+
 export function Loading() {
   return (
     <div role="status" className="grid" aria-label="Loading">
@@ -137,6 +144,7 @@ export function Loading() {
     </div>
   );
 }
+
 export function Empty({
   title = "Nothing here yet",
   description,
@@ -155,6 +163,7 @@ export function Empty({
     </div>
   );
 }
+
 export function QueryView<T>({
   query,
   children,
@@ -193,9 +202,11 @@ export function QueryView<T>({
     <Empty />
   );
 }
+
 export function Badge({ status }: { status: string }) {
   return <span className={"status status-" + status}>{label(status)}</span>;
 }
+
 export function Tags({ skills }: { skills: Skill[] }) {
   return (
     <div className="tags">
@@ -205,17 +216,19 @@ export function Tags({ skills }: { skills: Skill[] }) {
     </div>
   );
 }
+
 export function Avatar({
   user,
 }: {
-  user?: Pick<
-    PublicUser,
-    "first_name" | "last_name" | "profile_image_url"
+  user?: Partial<
+    Pick<PublicUser, "first_name" | "last_name" | "profile_image_url">
   > | null;
 }) {
   const url = safeUrl(user?.profile_image_url);
+  const initials = `${user?.first_name?.trim()?.[0] ?? ""}${user?.last_name?.trim()?.[0] ?? ""}`.toUpperCase();
+
   return (
-    <span className="avatar" aria-label={fullName(user)}>
+    <span className="avatar" aria-label={fullName(user as PublicUser | null)}>
       {url ? (
         <img
           src={url}
@@ -225,13 +238,14 @@ export function Avatar({
           }}
         />
       ) : user ? (
-        `${user.first_name[0] || ""}${user.last_name[0] || ""}`.toUpperCase()
+        initials || "?"
       ) : (
         "?"
       )}
     </span>
   );
 }
+
 export function Countdown({
   deadline,
   status,
@@ -264,6 +278,7 @@ export function Countdown({
     </span>
   );
 }
+
 export function ScoreRing({ score }: { score: number | string }) {
   const n = Math.max(0, Math.min(100, Number(score) || 0));
   return (
@@ -278,6 +293,7 @@ export function ScoreRing({ score }: { score: number | string }) {
     </div>
   );
 }
+
 export function Stars({ rating }: { rating: number }) {
   return (
     <span className="stars" aria-label={`${rating} out of 5 stars`}>
@@ -287,6 +303,7 @@ export function Stars({ rating }: { rating: number }) {
     </span>
   );
 }
+
 export function Pagination({
   page,
   total,
@@ -320,6 +337,7 @@ export function Pagination({
     </div>
   );
 }
+
 export function Submit({
   busy,
   children,

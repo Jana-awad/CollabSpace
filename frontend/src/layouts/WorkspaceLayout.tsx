@@ -18,6 +18,7 @@ import { useAction } from "../hooks/useAction";
 import { Avatar, Logo, ThemeToggle, Notice } from "../components/common/UI";
 import type { Role } from "../types";
 import { fullName, label, roleHome } from "../utils/format";
+
 export default function WorkspaceLayout() {
   const { role } = useParams<{ role: Role }>(),
     active = role!;
@@ -92,7 +93,7 @@ export default function WorkspaceLayout() {
           onClick={() =>
             void action.run(async () => {
               await logout();
-              nav("/login", { replace: true });
+              window.location.replace("/");
             })
           }
         >

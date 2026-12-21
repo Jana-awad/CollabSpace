@@ -8,8 +8,12 @@ import {
 import { Logo, ThemeToggle, LinkButton } from "../../components/common/UI";
 import { useAuth } from "../../context/AuthContext";
 import { roleHome } from "../../utils/format";
+
 export default function Landing() {
   const { user } = useAuth();
+  const primaryRole = Array.isArray(user?.role) ? user.role[0] : user?.role;
+  const workspacePath = primaryRole ? roleHome(primaryRole) : "/login";
+
   return (
     <>
       <header className="landingnav">
@@ -17,7 +21,7 @@ export default function Landing() {
         <div className="actions nav-actions">
           <ThemeToggle />
           {user ? (
-            <LinkButton to={roleHome(user.role[0])}>My workspace</LinkButton>
+            <LinkButton to={workspacePath}>My workspace</LinkButton>
           ) : (
             <>
               <LinkButton to="/login" outline>
@@ -47,12 +51,12 @@ export default function Landing() {
           </p>
           <div className="actions">
             <LinkButton
-              to={user ? roleHome(user.role[0]) : "/register?role=freelancer"}
+              to={user ? workspacePath : "/register?role=freelancer"}
             >
               Find work
             </LinkButton>
             <LinkButton
-              to={user ? roleHome(user.role[0]) : "/register?role=client"}
+              to={user ? workspacePath : "/register?role=client"}
               outline
             >
               Hire talent

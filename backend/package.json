@@ -41,5 +41,9 @@
     "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },
-  "type": "module"
+  "type": "module",
+  "allowScripts": {
+    "argon2@0.45.3": true,
+    "esbuild@0.28.2": true
+  }
 }
