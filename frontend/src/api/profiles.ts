@@ -30,14 +30,21 @@ export const profileApi = {
   get: (id: number, s?: AbortSignal) =>
     get<Profile>(`/profiles/${id}`, undefined, s),
   update: (body: ProfileInput) => patch<UserInfo>("/profiles/me", body),
-  skills: () => get<Skill[]>("/skills"),
+  skills: (s?: AbortSignal) => get<Skill[]>("/skills", undefined, s),
+
+  createSkill: (name: string) => post<Skill>("/skills", { name }),
   setSkills: (skills: Pick<UserSkill, "skill_id" | "proficiency_level">[]) =>
     put<UserSkill[]>("/profiles/me/skills", { skills }),
   portfolios: {
+    list: (s?: AbortSignal) =>
+      get<PortfolioItem[]>("/profiles/me/portfolio", undefined, s),
+
     create: (body: PortfolioInput) =>
       post<PortfolioItem>("/profiles/me/portfolio", body),
+
     update: (id: number, body: PortfolioInput) =>
       patch<PortfolioItem>(`/profiles/me/portfolio/${id}`, body),
+
     delete: (id: number) => remove(`/profiles/me/portfolio/${id}`),
   },
   talent: (
