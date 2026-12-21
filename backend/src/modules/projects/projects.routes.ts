@@ -17,7 +17,12 @@ import {
 const projectRouter = Router();
 
 // List all projects
-projectRouter.get("/", listProjects);
+projectRouter.get(
+  "/",
+  requireAuth,
+  requireRoles("freelancer"),
+  listProjects
+);
 
 // List the client's own projects
 projectRouter.get(

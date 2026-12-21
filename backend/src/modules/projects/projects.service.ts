@@ -5,6 +5,7 @@ import {
   createProjectSchema,
   type CreateProjectData,
   type UpdateProjectData,
+  type ProjectDiscoveryData,
 } from "../../dto/projectValidation.js";
 
 // ==============================
@@ -174,16 +175,100 @@ async function insertSkillLinks(
 // 1. LIST ALL PROJECTS
 // ==============================
 
-export async function listProjects() {
-  // Close expired applications first.
+// - Search by project title and description.
+// - Category filtering.
+// - Skill filtering.
+// - Minimum and maximum budget.
+// - Pagination.
+// - Exclusion of expired and closed projects.
+// - Exclusion of the freelancer's own projects.
+// - Parameterized SQL queries.
+
+export async function listProjects(
+  freelancerId: number,
+  filters: ProjectDiscoveryData
+) {
   await closeExpiredProjects();
 
+  const offset = (filters.page - 1) * filters.limit;
+
   const result = await db.query(
-    `${projectSelect}
-     ORDER BY p.created_at DESC`,
+    `
+    WITH filtered AS (
+      SELECT p.id
+      FROM projects p
+      WHERE p.status = 'open'
+        AND p.application_deadline > statement_timestamp()
+        AND p.client_id <> $1
+
+        AND (
+          $2::text IS NULL
+          OR strpos(lower(p.title), lower($2::text)) > 0
+          OR strpos(lower(p.description), lower($2::text)) > 0
+        )
+
+        AND (
+          $3::text IS NULL
+          OR lower(p.category) = lower($3::text)
+        )
+
+        AND (
+          $4::int IS NULL
+          OR EXISTS (
+            SELECT 1
+            FROM project_skills ps
+            WHERE ps.project_id = p.id
+              AND ps.skill_id = $4
+          )
+        )
+
+        AND (
+          $5::numeric IS NULL OR p.budget >= $5
+        )
+
+        AND (
+          $6::numeric IS NULL OR p.budget <= $6
+        )
+    ),
+
+    page_rows AS (
+      ${projectSelect}
+      JOIN filtered f ON f.id = p.id
+      ORDER BY p.created_at DESC, p.id DESC
+      LIMIT $7 OFFSET $8
+    )
+
+    SELECT
+      COALESCE(
+        (
+          SELECT json_agg(
+            page_rows ORDER BY created_at DESC, id DESC
+          )
+          FROM page_rows
+        ),
+        '[]'::json
+      ) AS items,
+
+      (SELECT COUNT(*)::int FROM filtered) AS total
+    `,
+    [
+      freelancerId,
+      filters.search || null,
+      filters.category || null,
+      filters.skill_id ?? null,
+      filters.min_budget ?? null,
+      filters.max_budget ?? null,
+      filters.limit,
+      offset,
+    ]
   );
 
-  return result.rows;
+  return {
+    items: result.rows[0].items,
+    total: result.rows[0].total,
+    page: filters.page,
+    limit: filters.limit,
+  };
 }
 
 // ==============================

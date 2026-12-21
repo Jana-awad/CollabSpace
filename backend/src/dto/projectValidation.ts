@@ -49,3 +49,56 @@ export const updateProjectSchema = projectSchema.partial();
 // TypeScript types
 export type CreateProjectData = z.infer<typeof createProjectSchema>;
 export type UpdateProjectData = z.infer<typeof updateProjectSchema>;
+
+
+
+// Rayyan's Note: Implement query validation
+// This validates all the search filters and prevents invalid pagination and budget values.
+
+const discoveryBudgetSchema = z
+  .string()
+  .regex(/^\d+(\.\d{1,2})?$/)
+  .transform(Number)
+  .pipe(z.number().min(0).max(9999999999.99));
+
+const discoveryIntegerSchema = z
+  .string()
+  .regex(/^\d+$/)
+  .transform(Number)
+  .pipe(z.number().int().positive().max(2147483647));
+
+export const projectDiscoverySchema = z
+  .object({
+    search: z.string().trim().max(200).optional(),
+
+    category: z.string().trim().max(100).optional(),
+
+    skill_id: discoveryIntegerSchema.optional(),
+
+    min_budget: discoveryBudgetSchema.optional(),
+
+    max_budget: discoveryBudgetSchema.optional(),
+
+    page: discoveryIntegerSchema
+      .pipe(z.number().max(1000000))
+      .default(1),
+
+    limit: discoveryIntegerSchema
+      .pipe(z.number().max(100))
+      .default(12),
+  })
+  .refine(
+    (data) =>
+      data.min_budget === undefined ||
+      data.max_budget === undefined ||
+      data.min_budget <= data.max_budget,
+    {
+      message:
+        "Minimum budget cannot exceed maximum budget.",
+      path: ["min_budget"],
+    }
+  );
+
+export type ProjectDiscoveryData = z.infer<
+  typeof projectDiscoverySchema
+>;
