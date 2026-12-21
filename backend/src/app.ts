@@ -10,6 +10,7 @@ import portfolioRoutes from "./modules/portfolios/portfolioRoutes.js";
 import swaggerUi from "swagger-ui-express";
 import { swaggerSpec } from "./config/swagger.js";
 import skillRoutes from "./modules/skills/skillRoutes.js";
+import proposalRouter from "./modules/proposals/proposals.routes.js";
 const app = express();
 
 // Allowed origins
@@ -41,6 +42,7 @@ app.use(cookieParser());
 // Project routes
 app.use("/api/projects", projectRouter);
 
+app.use("/api/proposals", proposalRouter);
 // Authentication routes
 app.use("/api/auth", authRoutes);
 
