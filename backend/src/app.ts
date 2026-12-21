@@ -3,7 +3,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { authRoutes } from "./modules/auth/authRoutes.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
-
+import { profileRoutes } from "./modules/profiles/profileRoutes.js";
 const app = express();
 
 // credentials: true is required so browsers send the HttpOnly refreshToken cookie.
@@ -25,7 +25,7 @@ app.use(
       return callback(new Error(`CORS blocked for origin: ${origin}`));
     },
     credentials: true,
-  })
+  }),
 );
 
 app.use(express.json());
@@ -38,6 +38,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/profiles", profileRoutes);
 
 // Catch-all 404 and centralized error handler must stay at the end of the chain.
 app.use(notFoundHandler);
