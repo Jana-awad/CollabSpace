@@ -53,22 +53,25 @@ export const getMyProfile = async (userId: number) => {
   };
 };
 
-// GET FREELANCER PROFILE BY ID
+// GET FREELANCER PROFILE BY ID// GET FREELANCER PUBLIC PROFILE BY ID
 export const getProfileById = async (userId: number) => {
+  // Retrieve public profile information
   const result = await db.query(
     `SELECT
-        ui.id,
-        ui.first_name,
-        ui.last_name,
-        ua.role,
-        ui.profile_image_url,
-        ui.bio,
-        ui.professional_title,
-        ui.years_of_experience,
-        ui.availability_status,
-        ui.is_verified
+       ui.id,
+       ui.first_name,
+       ui.last_name,
+       ua.role,
+       ui.profile_image_url,
+       ui.bio,
+       ui.professional_title,
+       ui.years_of_experience,
+       ui.availability_status,
+       ui.is_verified
+
      FROM users_info ui
      JOIN users_account ua ON ui.account_id = ua.id
+
      WHERE ui.id = $1
      AND 'freelancer' = ANY(ua.role)`,
     [userId],
@@ -82,7 +85,42 @@ export const getProfileById = async (userId: number) => {
     );
   }
 
-  return result.rows[0];
+  const profile = result.rows[0];
+
+  // Retrieve freelancer skills
+  const skillsResult = await db.query(
+    `SELECT
+       us.user_id,
+       us.skill_id,
+       us.proficiency_level,
+       json_build_object(
+         'id', s.id,
+         'name', s.name
+       ) AS skill
+
+     FROM user_skills us
+     JOIN skills s ON us.skill_id = s.id
+
+     WHERE us.user_id = $1
+     ORDER BY s.name`,
+    [userId],
+  );
+
+  // Retrieve freelancer portfolio
+  const portfolioResult = await db.query(
+    `SELECT *
+     FROM portfolio_items
+     WHERE freelancer_id = $1
+     ORDER BY created_at DESC`,
+    [userId],
+  );
+
+  // Combine profile information
+  return {
+    ...profile,
+    skills: skillsResult.rows,
+    portfolio_items: portfolioResult.rows,
+  };
 };
 // UPDATE MY PROFILE
 export const updateMyProfile = async (

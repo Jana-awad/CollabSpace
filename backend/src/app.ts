@@ -11,6 +11,7 @@ import swaggerUi from "swagger-ui-express";
 import { swaggerSpec } from "./config/swagger.js";
 import skillRoutes from "./modules/skills/skillRoutes.js";
 import proposalRouter from "./modules/proposals/proposals.routes.js";
+import talentRoutes from "./modules/talent/talentRoutes.js";
 const app = express();
 
 // Allowed origins
@@ -57,6 +58,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/profiles", profileRoutes);
 app.use("/api", portfolioRoutes);
 app.use("/api", skillRoutes);
+app.use("/api", talentRoutes);
 // Swagger JSON documentation
 app.get("/api/docs.json", (_req, res) => {
   res.status(200).json(swaggerSpec);
