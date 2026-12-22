@@ -151,8 +151,7 @@ export function Discovery() {
           </label>
         </div>
         <Notice error={error || skills.error} />
-        // displays a loading message while fetching the skills and a retry
-        button if the request fails.
+        {/* Display a loading message or allow retrying if the request fails. */}
         {skills.error && (
           <Button variant="outline" onClick={skills.refresh}>
             Retry skills
