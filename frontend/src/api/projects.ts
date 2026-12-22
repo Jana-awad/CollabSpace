@@ -57,10 +57,8 @@ export const proposalsApi = {
       project_id: id,
     }),
 
-  withdraw: (id: number) =>
-    patch<Proposal>(`/proposals/${id}/status`, {
-      status: "withdrawn",
-    }),
+  // CS-97: Withdraw a pending proposal
+  withdraw: (id: number) => patch<Proposal>(`/proposals/${id}/withdraw`, {}),
 
   accept: (id: number) =>
     patch<Proposal>(`/proposals/${id}/status`, {

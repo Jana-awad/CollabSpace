@@ -179,10 +179,16 @@ export async function createProposal(
 
 export async function getMyProposals(freelancerId: number) {
   const result = await db.query(
-    `SELECT *
+    `SELECT proposals.*,
+       json_build_object(
+         'title', projects.title,
+         'currency', projects.currency
+       ) AS project
      FROM proposals
-     WHERE freelancer_id = $1
-     ORDER BY submitted_at DESC`,
+     JOIN projects
+       ON proposals.project_id = projects.id
+     WHERE proposals.freelancer_id = $1
+     ORDER BY proposals.submitted_at DESC`,
     [freelancerId],
   );
 
