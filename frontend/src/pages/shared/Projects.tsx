@@ -440,61 +440,121 @@ export function ProjectDetails() {
     </QueryView>
   );
 }
+// CS-56: Proposal submission form
 export function Apply() {
   const { id } = useParams(),
     { user } = useAuth(),
     nav = useNavigate(),
     p = useQuery("apply-" + id, (s) => projectsApi.get(Number(id), s)),
     a = useAction();
-  const [letter, setLetter] = useState(""),
-    [price, setPrice] = useState(""),
-    [days, setDays] = useState("");
+  const myProposals = useQuery("apply-proposals-" + id, (s) =>
+    proposalsApi.mine(s),
+  );
+
+  const alreadyApplied =
+    myProposals.data?.some((proposal) => proposal.project_id === Number(id)) ??
+    false;
+  const [letter, setLetter] = useState("");
+  const [price, setPrice] = useState("");
+  const [days, setDays] = useState("");
+
   const [, tick] = useState(0);
+
   useEffect(() => {
     const t = setInterval(() => tick((x) => x + 1), 1000);
     return () => clearInterval(t);
   }, []);
+
   return (
     <QueryView query={p}>
       {(item) => {
         const allowed =
           applicationsOpen(item) &&
           item.client_id !== user?.id &&
-          !item.my_proposal;
+          !item.my_proposal &&
+          !alreadyApplied &&
+          !myProposals.loading &&
+          !myProposals.error &&
+          myProposals.data !== null;
+
         async function submit(e: FormEvent) {
           e.preventDefault();
-          if (!allowed || !letter.trim()) return;
+
+          if (a.busy) return;
 
           if (!applicationsOpen(item)) {
-            a.setError("The application deadline has passed.");
+            a.setError("Applications are closed.");
             return;
           }
+
+          if (!allowed) {
+            a.setError("You cannot apply to this project.");
+            return;
+          }
+
+          if (!letter.trim()) {
+            a.setError("Cover letter is required.");
+            return;
+          }
+
+          const proposedPrice = Number(price);
+          const duration = Number(days);
+
+          if (
+            !Number.isFinite(proposedPrice) ||
+            proposedPrice < 0.01 ||
+            proposedPrice > 9999999999.99
+          ) {
+            a.setError("Please enter a valid proposed price.");
+            return;
+          }
+
+          if (
+            !Number.isInteger(duration) ||
+            duration <= 0 ||
+            duration > 2147483647
+          ) {
+            a.setError("Duration must be a positive whole number.");
+            return;
+          }
+
           const r = await a.run(() =>
             proposalsApi.create(item.id, {
               cover_letter: letter.trim(),
-              proposed_price: Number(price),
-              estimated_duration_days: Number(days),
+              proposed_price: proposedPrice,
+              estimated_duration_days: duration,
             }),
           );
-          if (r) nav("/freelancer/proposals");
+
+          if (r) {
+            nav("/freelancer/proposals");
+          }
         }
+
         return (
           <>
             <Heading title="Submit a proposal" description={item.title} />
+
             <form className="project form" onSubmit={submit}>
               <Countdown
                 deadline={item.application_deadline}
                 status={item.status}
               />
+
               {!allowed && (
                 <Notice
                   error={
-                    item.my_proposal
-                      ? "You already applied to this project."
-                      : "This project is not accepting your application."
+                    myProposals.loading
+                      ? "Checking your previous applications..."
+                      : myProposals.error
+                        ? "Unable to verify your previous applications."
+                        : item.my_proposal || alreadyApplied
+                          ? "You already applied to this project."
+                          : "This project is not accepting your application."
                   }
                 />
               )}
+
               <fieldset disabled={!allowed || a.busy}>
                 <label>
                   Cover letter
@@ -502,35 +562,50 @@ export function Apply() {
                     required
                     rows={6}
                     value={letter}
-                    onChange={(e) => setLetter(e.target.value)}
+                    onChange={(e) => {
+                      setLetter(e.target.value);
+                      a.setError("");
+                    }}
                   />
                 </label>
+
                 <label>
                   Proposed price ({item.currency})
                   <input
                     required
                     type="number"
                     min="0.01"
+                    max="9999999999.99"
                     step="0.01"
                     value={price}
-                    onChange={(e) => setPrice(e.target.value)}
+                    onChange={(e) => {
+                      setPrice(e.target.value);
+                      a.setError("");
+                    }}
                   />
                 </label>
+
                 <label>
                   Estimated duration (days)
                   <input
                     required
                     type="number"
                     min={1}
+                    max={2147483647}
                     step={1}
                     value={days}
-                    onChange={(e) => setDays(e.target.value)}
+                    onChange={(e) => {
+                      setDays(e.target.value);
+                      a.setError("");
+                    }}
                   />
                 </label>
               </fieldset>
+
               <Notice error={a.error} />
+
               <Button type="submit" disabled={!allowed || a.busy}>
-                Submit proposal
+                {a.busy ? "Submitting..." : "Submit proposal"}
               </Button>
             </form>
           </>
