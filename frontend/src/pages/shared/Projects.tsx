@@ -302,6 +302,25 @@ export function ProjectDetails() {
     nav = useNavigate();
   const p = useQuery("project-" + id, (s) => projectsApi.get(Number(id), s)),
     a = useAction();
+
+  // Check if the current user is using the freelancer role.
+  const isFreelancer =
+    role === "freelancer" && user?.role.includes("freelancer") === true;
+
+  // Get the current user's actual profile information.
+  const viewer = useQuery(
+    "detail-profile-" + user?.account_id,
+    (s) => profileApi.me(s),
+    isFreelancer,
+  );
+
+  // Get the freelancer's previous proposals.
+  const myProposals = useQuery(
+    "detail-proposals-" + id + "-" + user?.account_id,
+    (s) => proposalsApi.mine(s),
+    isFreelancer,
+  );
+
   const [, tick] = useState(0);
   useEffect(() => {
     let t = setInterval(() => tick((x) => x + 1), 1000);
@@ -317,6 +336,69 @@ export function ProjectDetails() {
           inProgress = item.status === "in_progress",
           finished = item.status === "completed",
           open = applicationsOpen(item);
+
+        // Display the application button based on freelancer eligibility.
+        function renderApplyButton() {
+          // Only freelancers can apply.
+          if (!isFreelancer) {
+            return null;
+          }
+
+          // Wait until the required information is loaded.
+          if (viewer.loading || myProposals.loading) {
+            return <Button disabled>Checking eligibility...</Button>;
+          }
+
+          // Do not allow applications if the API requests fail.
+          if (
+            viewer.error ||
+            myProposals.error ||
+            !viewer.data ||
+            !myProposals.data
+          ) {
+            return (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  viewer.refresh();
+                  myProposals.refresh();
+                }}
+              >
+                Retry eligibility check
+              </Button>
+            );
+          }
+
+          // Freelancers cannot apply to their own projects.
+          if (item.client_id === viewer.data.id) {
+            return (
+              <Button disabled>You cannot apply to your own project</Button>
+            );
+          }
+
+          // Search for an existing proposal for this project.
+          const previousProposal = myProposals.data.find(
+            (proposal) => proposal.project_id === item.id,
+          );
+
+          // If the freelancer already applied, display the proposal status.
+          if (previousProposal) {
+            return <Badge status={previousProposal.status} />;
+          }
+
+          // Prevent applications after the deadline or project closure.
+          if (!open) {
+            return <Button disabled>Applications closed</Button>;
+          }
+
+          // The freelancer is eligible to apply.
+          return (
+            <LinkButton to={`/freelancer/projects/${item.id}/apply`}>
+              Apply now
+            </LinkButton>
+          );
+        }
+
         async function chat() {
           const freelancer_id = own
             ? item.accepted_proposal?.freelancer_id
@@ -391,19 +473,9 @@ export function ProjectDetails() {
                     Review applicants
                   </LinkButton>
                 )}
-                {role === "freelancer" && item.client_id !== user?.id && (
-                  <>
-                    {item.my_proposal ? (
-                      <Badge status={item.my_proposal.status} />
-                    ) : open ? (
-                      <LinkButton to={`/freelancer/projects/${id}/apply`}>
-                        Apply now
-                      </LinkButton>
-                    ) : (
-                      <Button disabled>Applications closed</Button>
-                    )}
-                  </>
-                )}
+
+                {renderApplyButton()}
+
                 {(own || hired) && (inProgress || finished) && (
                   <LinkButton to={`/${role}/projects/${id}/workspace`}>
                     Project workspace
@@ -451,6 +523,13 @@ export function Apply() {
     proposalsApi.mine(s),
   );
 
+  // Get the actual profile ID to prevent applying to own projects.
+  const viewer = useQuery(
+    "apply-profile-" + user?.account_id,
+    (s) => profileApi.me(s),
+    Boolean(user),
+  );
+
   const alreadyApplied =
     myProposals.data?.some((proposal) => proposal.project_id === Number(id)) ??
     false;
@@ -468,14 +547,30 @@ export function Apply() {
   return (
     <QueryView query={p}>
       {(item) => {
-        const allowed =
-          applicationsOpen(item) &&
-          item.client_id !== user?.id &&
-          !item.my_proposal &&
-          !alreadyApplied &&
-          !myProposals.loading &&
-          !myProposals.error &&
-          myProposals.data !== null;
+        // Check why the freelancer cannot apply.
+        let eligibilityError = "";
+
+        if (!user || !user.role.includes("freelancer")) {
+          eligibilityError = "Only freelancers can apply.";
+        } else if (viewer.loading || myProposals.loading) {
+          eligibilityError = "Checking application eligibility...";
+        } else if (
+          viewer.error ||
+          myProposals.error ||
+          !viewer.data ||
+          !myProposals.data
+        ) {
+          eligibilityError = "Unable to verify application eligibility.";
+        } else if (item.client_id === viewer.data.id) {
+          eligibilityError = "You cannot apply to your own project.";
+        } else if (item.my_proposal || alreadyApplied) {
+          eligibilityError = "You already applied to this project.";
+        } else if (!applicationsOpen(item)) {
+          eligibilityError = "Applications are closed.";
+        }
+
+        // The freelancer can apply only if there is no eligibility error.
+        const allowed = eligibilityError === "";
 
         async function submit(e: FormEvent) {
           e.preventDefault();
@@ -541,19 +636,8 @@ export function Apply() {
                 status={item.status}
               />
 
-              {!allowed && (
-                <Notice
-                  error={
-                    myProposals.loading
-                      ? "Checking your previous applications..."
-                      : myProposals.error
-                        ? "Unable to verify your previous applications."
-                        : item.my_proposal || alreadyApplied
-                          ? "You already applied to this project."
-                          : "This project is not accepting your application."
-                  }
-                />
-              )}
+              {/* Display the reason why the freelancer cannot apply. */}
+              {!allowed && <Notice error={eligibilityError} />}
 
               <fieldset disabled={!allowed || a.busy}>
                 <label>
