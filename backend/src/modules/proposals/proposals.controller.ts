@@ -1,13 +1,22 @@
 import type { Request, Response } from "express";
 
-import { createProposal, ProposalServiceError } from "./proposals.service.js";
+import {
+  createProposal,
+  getMyProposals,
+  withdrawProposal,
+  ProposalServiceError,
+} from "./proposals.service.js";
 
 import { ProjectServiceError } from "../projects/projects.service.js";
 
-// Create proposal controller
-export async function submitProposal(req: Request, res: Response) {
+// CS-55: Create proposal controller
+export async function submitProposal(
+  req: Request,
+  res: Response
+) {
   try {
     const freelancerId = req.user?.profileId;
+
     if (!freelancerId) {
       return res.status(401).json({
         message: "Authentication required.",
@@ -35,11 +44,91 @@ export async function submitProposal(req: Request, res: Response) {
     });
 
     return res.status(201).json(proposal);
+
   } catch (error) {
     if (
       error instanceof ProposalServiceError ||
       error instanceof ProjectServiceError
     ) {
+      return res.status(error.statusCode).json({
+        message: error.message,
+      });
+    }
+
+    console.error(error);
+
+    return res.status(500).json({
+      message: "Internal server error.",
+    });
+  }
+}
+
+// CS-96: Retrieve my proposals
+export async function listMyProposals(
+  req: Request,
+  res: Response
+) {
+  try {
+    const freelancerId = req.user?.profileId;
+
+    if (!freelancerId) {
+      return res.status(401).json({
+        message: "Authentication required.",
+      });
+    }
+
+    const proposals = await getMyProposals(freelancerId);
+
+    return res.status(200).json(proposals);
+
+  } catch (error) {
+    if (error instanceof ProposalServiceError) {
+      return res.status(error.statusCode).json({
+        message: error.message,
+      });
+    }
+
+    console.error(error);
+
+    return res.status(500).json({
+      message: "Internal server error.",
+    });
+  }
+}
+
+// CS-96: Withdraw my proposal
+export async function withdrawMyProposal(
+  req: Request,
+  res: Response
+) {
+  try {
+    const freelancerId = req.user?.profileId;
+
+    if (!freelancerId) {
+      return res.status(401).json({
+        message: "Authentication required.",
+      });
+    }
+
+    const id = req.params.id;
+
+    if (typeof id !== "string" || !/^\d+$/.test(id)) {
+      return res.status(400).json({
+        message: "Invalid proposal ID.",
+      });
+    }
+
+    const proposalId = Number(id);
+
+    const proposal = await withdrawProposal(
+      proposalId,
+      freelancerId
+    );
+
+    return res.status(200).json(proposal);
+
+  } catch (error) {
+    if (error instanceof ProposalServiceError) {
       return res.status(error.statusCode).json({
         message: error.message,
       });
