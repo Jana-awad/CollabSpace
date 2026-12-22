@@ -7,7 +7,6 @@ export const http = axios.create({
     "http://localhost:5001/api",
   withCredentials: true,
   timeout: 15000,
-  headers: { "Content-Type": "application/json" },
 });
 
 let accessToken: string | null = null;
@@ -126,10 +125,7 @@ export function errorMessage(error: unknown): string {
     }
 
     if (data?.error && typeof data.error === "object") {
-      if (
-        Array.isArray(data.error.details) &&
-        data.error.details.length > 0
-      ) {
+      if (Array.isArray(data.error.details) && data.error.details.length > 0) {
         const detailText = data.error.details
           .map((d) => (d.field ? `${d.field}: ${d.message ?? ""}` : d.message))
           .filter((msg): msg is string => Boolean(msg && msg.trim()))
@@ -137,10 +133,7 @@ export function errorMessage(error: unknown): string {
         if (detailText) return detailText;
       }
 
-      if (
-        typeof data.error.message === "string" &&
-        data.error.message.trim()
-      ) {
+      if (typeof data.error.message === "string" && data.error.message.trim()) {
         return data.error.message;
       }
     }

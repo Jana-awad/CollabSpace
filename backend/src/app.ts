@@ -12,6 +12,8 @@ import { swaggerSpec } from "./config/swagger.js";
 import skillRoutes from "./modules/skills/skillRoutes.js";
 import proposalRouter from "./modules/proposals/proposals.routes.js";
 import talentRoutes from "./modules/talent/talentRoutes.js";
+import uploadRoutes from "./modules/uploads/uploadRoutes.js";
+import { UPLOAD_DIRECTORY } from "./modules/uploads/uploadService.js";
 const app = express();
 
 // Allowed origins
@@ -54,11 +56,21 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
-app.use("/api/auth", authRoutes);
 app.use("/api/profiles", profileRoutes);
 app.use("/api", portfolioRoutes);
 app.use("/api", skillRoutes);
 app.use("/api", talentRoutes);
+app.use("/api/uploads", uploadRoutes);
+app.use(
+  "/uploads",
+  express.static(UPLOAD_DIRECTORY, {
+    index: false,
+    setHeaders: (res) => {
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+    },
+  }),
+);
 // Swagger JSON documentation
 app.get("/api/docs.json", (_req, res) => {
   res.status(200).json(swaggerSpec);
