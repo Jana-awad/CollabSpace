@@ -5,6 +5,7 @@ import { ZodError } from "zod";
 import {
   createProjectSchema,
   updateProjectSchema,
+  projectDiscoverySchema
 } from "../../dto/projectValidation.js";
 
 // Import service functions.
@@ -79,9 +80,33 @@ function sendError(res: Response, error: unknown) {
 // 1. LIST ALL PROJECTS
 // ==============================
 
-export async function listProjects(_req: Request, res: Response) {
+export async function listProjects(
+  req: Request,
+  res: Response
+) {
   try {
-    const projects = await listProjectsService();
+    if (!req.user) {
+      throw new ProjectServiceError(
+        "Authentication required.",
+        401
+      );
+    }
+
+    if (!req.user.roles.includes("freelancer")) {
+      throw new ProjectServiceError(
+        "Only freelancers can discover projects.",
+        403
+      );
+    }
+
+    const filters = projectDiscoverySchema.parse(
+      req.query
+    );
+
+    const projects = await listProjectsService(
+      req.user.profileId,
+      filters
+    );
 
     return res.status(200).json(projects);
   } catch (error) {
