@@ -26,23 +26,32 @@ export function Discovery() {
     [filters, setFilters] = useState(draft),
     [page, setPage] = useState(1),
     [error, setError] = useState("");
-  const q = useQuery("discover-" + JSON.stringify([filters, page]), (s) =>
-    projectsApi.list(
-      {
-        search: filters.search || undefined,
-        category: filters.category || undefined,
-        skill_id: filters.skill_id ? Number(filters.skill_id) : undefined,
-        min_budget: filters.min_budget ? Number(filters.min_budget) : undefined,
-        max_budget: filters.max_budget ? Number(filters.max_budget) : undefined,
-        page,
-        limit: 12,
-      },
-      s,
-    ),
+  const q = useQuery(
+    "discover-" + JSON.stringify([filters, page]),
+    (s) =>
+      projectsApi.list(
+        {
+          search: filters.search || undefined,
+          category: filters.category || undefined,
+          skill_id: filters.skill_id ? Number(filters.skill_id) : undefined,
+          min_budget: filters.min_budget
+            ? Number(filters.min_budget)
+            : undefined,
+          max_budget: filters.max_budget
+            ? Number(filters.max_budget)
+            : undefined,
+          page,
+          limit: 12,
+        },
+        s,
+      ),
+    true, // Enables the API request.
+    30000, // Automatically refreshes the project list every 30 seconds.
   );
   const skills = useQuery("skills", () => profileApi.skills());
   function search(e: FormEvent) {
     e.preventDefault();
+
     if (
       draft.min_budget &&
       draft.max_budget &&
@@ -51,9 +60,28 @@ export function Discovery() {
       setError("Minimum budget must not exceed maximum.");
       return;
     }
+
+    if (
+      [draft.min_budget, draft.max_budget].some(
+        (value) =>
+          value !== "" &&
+          (!/^\d+(\.\d{1,2})?$/.test(value) || Number(value) > 9999999999.99),
+      )
+    ) {
+      setError(
+        "Enter a valid non-negative budget with at most two decimal places.",
+      );
+      return;
+    }
+
     setError("");
     setPage(1);
-    setFilters(draft);
+
+    setFilters({
+      ...draft,
+      search: draft.search.trim(),
+      category: draft.category.trim(),
+    });
   }
   return (
     <>
@@ -68,6 +96,7 @@ export function Discovery() {
             <input
               value={draft.search}
               onChange={(e) => setDraft({ ...draft, search: e.target.value })}
+              maxLength={200}
               placeholder="React, design, writing..."
             />
           </label>
@@ -76,6 +105,7 @@ export function Discovery() {
             <input
               value={draft.category}
               onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+              maxLength={100}
               placeholder="Any category"
             />
           </label>
@@ -98,6 +128,8 @@ export function Discovery() {
             <input
               type="number"
               min={0}
+              max={9999999999.99}
+              step="0.01"
               value={draft.min_budget}
               onChange={(e) =>
                 setDraft({ ...draft, min_budget: e.target.value })
@@ -109,6 +141,8 @@ export function Discovery() {
             <input
               type="number"
               min={0}
+              max={9999999999.99}
+              step="0.01"
               value={draft.max_budget}
               onChange={(e) =>
                 setDraft({ ...draft, max_budget: e.target.value })
@@ -117,6 +151,14 @@ export function Discovery() {
           </label>
         </div>
         <Notice error={error || skills.error} />
+        // displays a loading message while fetching the skills and a retry
+        button if the request fails.
+        {skills.error && (
+          <Button variant="outline" onClick={skills.refresh}>
+            Retry skills
+          </Button>
+        )}
+        {skills.loading && <p role="status">Loading skills...</p>}
         <div className="actions">
           <Button type="submit">
             <Search size={16} /> Search
@@ -144,6 +186,8 @@ export function Discovery() {
       <QueryView query={q}>
         {(data) => (
           <>
+            <p role="status">{data.total} matching projects</p>
+
             {data.items.length ? (
               <div className="grid">
                 {data.items.map((p) => (
