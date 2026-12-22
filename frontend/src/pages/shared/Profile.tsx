@@ -28,7 +28,7 @@ import type {
   UserInfo,
   PublicUser,
 } from "../../types";
-
+import { uploadImage } from "../../api/uploads";
 type ProfileDetails = PublicUser & Partial<Profile>;
 function PortfolioForm({
   item,
@@ -44,8 +44,23 @@ function PortfolioForm({
     [description, setDescription] = useState(item?.description || ""),
     [projectUrl, setProjectUrl] = useState(item?.project_url || ""),
     [imageUrl, setImageUrl] = useState(item?.image_url || "");
+
+  async function handleImageUpload(file: File) {
+    if (file.size > 5 * 1024 * 1024) {
+      a.setError("Image must not exceed 5 MB.");
+      return;
+    }
+
+    await a.run(async () => {
+      const url = await uploadImage(file);
+
+      setImageUrl(url);
+    }, "Image uploaded. Save portfolio item to apply changes.");
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (a.busy) return;
     if (!title.trim() || !description.trim()) {
       a.setError("Title and description are required.");
       return;
@@ -99,17 +114,51 @@ function PortfolioForm({
         />
       </label>
       <label>
-        Image URL
+        Portfolio image
         <input
-          type="url"
-          value={imageUrl}
-          onChange={(e) => setImageUrl(e.target.value)}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          disabled={a.busy}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+
+            if (file) {
+              void handleImageUpload(file);
+            }
+
+            e.target.value = "";
+          }}
         />
+        <small>JPEG, PNG or WebP. Maximum 5 MB.</small>
       </label>
-      <Notice error={a.error} />
+
+      {safeUrl(imageUrl) && (
+        <>
+          <img
+            className="portfolio-img"
+            src={safeUrl(imageUrl)}
+            alt="Portfolio image preview"
+          />
+
+          <Button
+            type="button"
+            variant="outline"
+            disabled={a.busy}
+            onClick={() => setImageUrl("")}
+          >
+            Remove image
+          </Button>
+        </>
+      )}
+      <Notice error={a.error} success={a.success} />
       <div className="actions">
         <Submit busy={a.busy}>Save</Submit>
-        <Button variant="outline" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={a.busy}
+          onClick={onCancel}
+        >
           Cancel
         </Button>
       </div>
@@ -365,10 +414,24 @@ function ProfileForm({ profile }: { profile: UserInfo }) {
   });
 
   const freelancer = profile.role.includes("freelancer");
+  async function handleImageUpload(file: File) {
+    if (file.size > 5 * 1024 * 1024) {
+      a.setError("Image must not exceed 5 MB.");
+      return;
+    }
 
+    await a.run(async () => {
+      const imageUrl = await uploadImage(file);
+
+      setForm((previous) => ({
+        ...previous,
+        profile_image_url: imageUrl,
+      }));
+    }, "Image uploaded. Save profile to apply changes.");
+  }
   async function submit(e: FormEvent) {
     e.preventDefault();
-
+    if (a.busy) return;
     // Validate required names
     if (!form.first_name.trim() || !form.last_name.trim()) {
       a.setError("First name and last name are required.");
@@ -423,7 +486,12 @@ function ProfileForm({ profile }: { profile: UserInfo }) {
   return (
     <form className="project form" onSubmit={submit}>
       <div className="person">
-        <Avatar user={savedProfile} />
+        <Avatar
+          user={{
+            ...savedProfile,
+            profile_image_url: form.profile_image_url || null,
+          }}
+        />
         <div>
           <h2>{fullName(savedProfile)}</h2>
           {savedProfile.is_verified && <Badge status="verified" />}
@@ -454,15 +522,39 @@ function ProfileForm({ profile }: { profile: UserInfo }) {
         <input disabled value={savedProfile.email} />
       </label>
       <label>
-        Profile image URL
+        Profile picture
         <input
-          type="url"
-          value={form.profile_image_url}
-          onChange={(e) =>
-            setForm({ ...form, profile_image_url: e.target.value })
-          }
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          disabled={a.busy}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+
+            if (file) {
+              void handleImageUpload(file);
+            }
+
+            e.target.value = "";
+          }}
         />
+        <small>JPEG, PNG or WebP. Maximum 5 MB.</small>
       </label>
+
+      {form.profile_image_url && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={a.busy}
+          onClick={() =>
+            setForm((previous) => ({
+              ...previous,
+              profile_image_url: "",
+            }))
+          }
+        >
+          Remove profile picture
+        </Button>
+      )}
       <label>
         Bio
         <textarea
