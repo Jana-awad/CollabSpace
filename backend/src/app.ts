@@ -13,6 +13,7 @@ import skillRoutes from "./modules/skills/skillRoutes.js";
 import proposalRouter from "./modules/proposals/proposals.routes.js";
 import talentRoutes from "./modules/talent/talentRoutes.js";
 import uploadRoutes from "./modules/uploads/uploadRoutes.js";
+import matchingRoutes from "./modules/ai_matches/matchingRoutes.js";
 import { UPLOAD_DIRECTORY } from "./modules/uploads/uploadService.js";
 const app = express();
 
@@ -41,6 +42,9 @@ app.use(
 
 app.use(express.json());
 app.use(cookieParser());
+app.use("/api", matchingRoutes);
+
+app.use("/api/projects", projectRouter);
 
 // Project routes
 app.use("/api/projects", projectRouter);
