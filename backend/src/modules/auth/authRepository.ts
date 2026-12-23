@@ -1,10 +1,12 @@
 import type { Pool, PoolClient } from "pg";
 import { db } from "../../config/database.js";
+import { AppError } from "../../errors/AppError.js";
 
 export type AuthTokenType =
   | "email_verification"
   | "password_reset"
-  | "refresh";
+  | "refresh"
+  | "login_otp";
 
 export interface UserAccountRecord {
   accountId: number;
@@ -239,6 +241,201 @@ export class AuthRepository {
       [userId, tokenType],
     );
   }
+
+
+  // Store a new login OTP and invalidate previous login codes.
+async saveLoginOtp(params: {
+  userId: number;
+  challengeId: string;
+  tokenHash: string;
+  expiresAt: Date;
+  previousChallengeId?: string;
+  maxAttempts: number;
+}): Promise<Date> {
+  const client = await this.pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // Prevent simultaneous OTP generation for the same user.
+    await client.query(
+      "SELECT id FROM users_info WHERE id = $1 FOR UPDATE",
+      [params.userId],
+    );
+
+    // Limit email requests to prevent repeated OTP generation.
+    const recent = await client.query(
+      `SELECT COUNT(*)::int AS total,
+              (COUNT(*) FILTER (
+                WHERE created_at > NOW() - INTERVAL '30 seconds'
+              ))::int AS recent
+       FROM auth_tokens
+       WHERE user_id = $1
+         AND token_type = 'login_otp'
+         AND created_at > NOW() - INTERVAL '15 minutes'`,
+      [params.userId],
+    );
+
+    if (
+      recent.rows[0].recent > 0 ||
+      recent.rows[0].total >= 5
+    ) {
+      throw new AppError(
+        429,
+        "OTP_RATE_LIMIT",
+        "Too many code requests. Please try again later.",
+      );
+    }
+
+    let expiresAt = params.expiresAt;
+    let attemptCount = 0;
+
+    // When resending, preserve the original expiry and attempt count.
+    if (params.previousChallengeId) {
+      const previous = await client.query(
+        `SELECT expires_at, attempt_count
+         FROM auth_tokens
+         WHERE user_id = $1
+           AND challenge_id = $2
+           AND token_type = 'login_otp'
+           AND used_at IS NULL
+           AND revoked_at IS NULL
+           AND expires_at > clock_timestamp()
+           AND attempt_count < $3
+         FOR UPDATE`,
+        [
+          params.userId,
+          params.previousChallengeId,
+          params.maxAttempts,
+        ],
+      );
+
+      if (previous.rows.length === 0) {
+        throw new AppError(
+          400,
+          "INVALID_CHALLENGE",
+          "Login challenge is no longer valid. Please sign in again.",
+        );
+      }
+
+      expiresAt = previous.rows[0].expires_at;
+      attemptCount = previous.rows[0].attempt_count;
+    }
+
+    // Invalidate previous unused login OTPs.
+    await client.query(
+      `UPDATE auth_tokens
+       SET revoked_at = NOW()
+       WHERE user_id = $1
+         AND token_type = 'login_otp'
+         AND used_at IS NULL
+         AND revoked_at IS NULL`,
+      [params.userId],
+    );
+
+    // Store only the protected OTP hash.
+    await client.query(
+      `INSERT INTO auth_tokens (
+         user_id,
+         token_hash,
+         token_type,
+         expires_at,
+         challenge_id,
+         attempt_count
+       )
+       VALUES ($1, $2, 'login_otp', $3, $4, $5)`,
+      [
+        params.userId,
+        params.tokenHash,
+        expiresAt,
+        params.challengeId,
+        attemptCount,
+      ],
+    );
+
+    await client.query("COMMIT");
+
+    return expiresAt;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+
+// Find the user associated with an active login challenge.
+async findLoginOtpOwner(
+  challengeId: string,
+): Promise<number | null> {
+  const result = await this.pool.query(
+    `SELECT user_id
+     FROM auth_tokens
+     WHERE challenge_id = $1
+       AND token_type = 'login_otp'
+       AND used_at IS NULL
+       AND revoked_at IS NULL
+       AND expires_at > NOW()`,
+    [challengeId],
+  );
+
+  if (result.rows.length === 0) {
+    return null;
+  }
+
+  return result.rows[0].user_id;
+}
+
+
+// Check the OTP and consume it only once.
+async checkLoginOtp(
+  challengeId: string,
+  tokenHash: string,
+  maxAttempts: number,
+): Promise<number | null> {
+  const result = await this.pool.query(
+    `UPDATE auth_tokens
+     SET attempt_count = attempt_count +
+         CASE WHEN token_hash = $2 THEN 0 ELSE 1 END,
+         used_at =
+         CASE WHEN token_hash = $2
+              THEN clock_timestamp()
+              ELSE used_at
+         END
+     WHERE challenge_id = $1
+       AND token_type = 'login_otp'
+       AND used_at IS NULL
+       AND revoked_at IS NULL
+       AND expires_at > clock_timestamp()
+       AND attempt_count < $3
+     RETURNING user_id, (token_hash = $2) AS verified`,
+    [challengeId, tokenHash, maxAttempts],
+  );
+
+  if (
+    result.rows.length === 0 ||
+    !result.rows[0].verified
+  ) {
+    return null;
+  }
+
+  return result.rows[0].user_id;
+}
+
+
+// Invalidate this challenge if email delivery fails.
+async revokeLoginOtp(challengeId: string): Promise<void> {
+  await this.pool.query(
+    `UPDATE auth_tokens
+     SET revoked_at = NOW()
+     WHERE challenge_id = $1
+       AND token_type = 'login_otp'
+       AND used_at IS NULL
+       AND revoked_at IS NULL`,
+    [challengeId],
+  );
+}
 
   async markEmailVerified(profileId: number): Promise<void> {
     await this.pool.query(

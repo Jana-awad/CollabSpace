@@ -8,9 +8,29 @@ import {
   register,
   resendVerification,
   verifyEmail,
+  verifyLoginOtp,
+  resendLoginOtp,
 } from "./authController.js";
 
+import { rateLimit } from "express-rate-limit";
+
 export const authRoutes = Router();
+
+
+// Limit repeated authentication requests from the same IP.
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: {
+      code: "RATE_LIMIT",
+      message: "Too many requests. Please try again later.",
+    },
+  },
+});
+
 
 /**
  * @openapi
@@ -43,7 +63,7 @@ export const authRoutes = Router();
  *             schema:
  *               $ref: "#/components/schemas/ErrorResponse"
  */
-authRoutes.post("/register", register);
+authRoutes.post("/register", authLimiter, register);
 
 /**
  * @openapi
@@ -60,7 +80,7 @@ authRoutes.post("/register", register);
  *             password: "Password123!"
  *     responses:
  *       200:
- *         description: Authenticated; returns access token and sets HttpOnly refreshToken cookie
+ *         description: Password verified; returns an OTP login challenge without session tokens
  *       400:
  *         description: Validation error or invalid JSON
  *         content:
@@ -74,7 +94,20 @@ authRoutes.post("/register", register);
  *             schema:
  *               $ref: "#/components/schemas/ErrorResponse"
  */
-authRoutes.post("/login", login);
+authRoutes.post("/login", authLimiter, login);
+
+// Two-step login endpoints.
+authRoutes.post(
+  "/login/verify",
+  authLimiter,
+  verifyLoginOtp,
+);
+
+authRoutes.post(
+  "/login/resend",
+  authLimiter,
+  resendLoginOtp,
+);
 
 /**
  * @openapi
@@ -128,7 +161,7 @@ authRoutes.post("/logout", logout);
  *             schema:
  *               $ref: "#/components/schemas/ErrorResponse"
  */
-authRoutes.post("/verify-email", verifyEmail);
+authRoutes.post("/verify-email", authLimiter, verifyEmail);
 
 /**
  * @openapi
@@ -152,7 +185,11 @@ authRoutes.post("/verify-email", verifyEmail);
  *             schema:
  *               $ref: "#/components/schemas/ErrorResponse"
  */
-authRoutes.post("/resend-verification", resendVerification);
+authRoutes.post(
+  "/resend-verification",
+  authLimiter,
+  resendVerification,
+);
 
 /**
  * @openapi

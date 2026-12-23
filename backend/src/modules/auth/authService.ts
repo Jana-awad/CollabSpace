@@ -5,12 +5,16 @@ import {
   hashOpaqueToken,
   signAccessToken,
   type AccessTokenPayload,
+  createLoginOtp,
+  hashLoginOtp,
 } from "../../utils/tokens.js";
 import type {
   LoginDto,
   RegisterDto,
   ResendVerificationDto,
   VerifyEmailDto,
+  VerifyLoginOtpDto,
+  ResendLoginOtpDto,
 } from "../../dto/authValidation.js";
 import {
   authRepository,
@@ -18,8 +22,23 @@ import {
   type UserAccountRecord,
 } from "./authRepository.js";
 
+import { randomUUID } from "node:crypto";
+
+import { sendVerificationEmail, sendLoginOtpEmail } from "../../utils/email.js";
+
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Login codes are valid for five minutes.
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+interface LoginChallenge {
+  requires_otp: boolean;
+  challenge_id: string;
+  email: string;
+  expires_at: string;
+}
 
 export interface AuthSessionResult {
   accessToken: string;
@@ -58,7 +77,12 @@ export class AuthService {
       role: input.role,
     });
 
-    const verificationToken = await this.issueVerificationToken(account.profileId);
+    const verificationToken = await this.issueVerificationToken(
+      account.profileId,
+    );
+
+    // Send the registration verification token by email.
+    await sendVerificationEmail(account.email, verificationToken);
 
     return {
       accountId: account.accountId,
@@ -66,11 +90,10 @@ export class AuthService {
       fullName: account.fullName,
       roles: account.roles,
       emailVerified: account.emailVerified,
-      verificationToken,
     };
   }
 
-  async login(input: LoginDto): Promise<AuthSessionResult> {
+  async login(input: LoginDto): Promise<LoginChallenge> {
     const account = await this.repo.findAccountByEmail(input.email);
     if (!account) {
       throw new AppError(
@@ -104,8 +127,113 @@ export class AuthService {
       );
     }
 
-    return this.issueSession(account);
+    // Correct credentials require OTP verification before login.
+    return this.issueLoginChallenge(account);
   }
+
+
+  // Generate and deliver a new login challenge.
+private async issueLoginChallenge(
+  account: UserAccountRecord,
+  previousChallengeId?: string,
+): Promise<LoginChallenge> {
+  const challengeId = randomUUID();
+  const code = createLoginOtp();
+  const tokenHash = hashLoginOtp(challengeId, code);
+
+  const expiresAt = await this.repo.saveLoginOtp({
+    userId: account.profileId,
+    challengeId,
+    tokenHash,
+    expiresAt: new Date(Date.now() + OTP_TTL_MS),
+    previousChallengeId,
+    maxAttempts: OTP_MAX_ATTEMPTS,
+  });
+
+  try {
+    await sendLoginOtpEmail(account.email, code);
+  } catch (error) {
+    await this.repo.revokeLoginOtp(challengeId);
+    throw error;
+  }
+
+  // Return the challenge information, never the OTP itself.
+  return {
+    requires_otp: true,
+    challenge_id: challengeId,
+    email: account.email,
+    expires_at: expiresAt.toISOString(),
+  };
+}
+
+// Issue a session only after successful OTP verification.
+async verifyLoginOtp(
+  input: VerifyLoginOtpDto,
+): Promise<AuthSessionResult> {
+  const tokenHash = hashLoginOtp(
+    input.challenge_id,
+    input.code,
+  );
+
+  const userId = await this.repo.checkLoginOtp(
+    input.challenge_id,
+    tokenHash,
+    OTP_MAX_ATTEMPTS,
+  );
+
+  if (!userId) {
+    throw new AppError(
+      401,
+      "INVALID_OTP",
+      "Invalid, expired, or unavailable login code.",
+    );
+  }
+
+  const account = await this.repo.findAccountByProfileId(userId);
+
+  if (!account || !account.emailVerified || !account.isActive) {
+    throw new AppError(
+      403,
+      "ACCOUNT_UNAVAILABLE",
+      "Account is unavailable.",
+    );
+  }
+
+  return this.issueSession(account);
+}
+
+// Resend a login code using an existing valid challenge.
+async resendLoginOtp(
+  input: ResendLoginOtpDto,
+): Promise<LoginChallenge> {
+  const userId = await this.repo.findLoginOtpOwner(
+    input.challenge_id,
+  );
+
+  if (!userId) {
+    throw new AppError(
+      400,
+      "INVALID_CHALLENGE",
+      "Please sign in again.",
+    );
+  }
+
+  const account = await this.repo.findAccountByProfileId(userId);
+
+  if (!account || !account.emailVerified || !account.isActive) {
+    throw new AppError(
+      400,
+      "INVALID_CHALLENGE",
+      "Please sign in again.",
+    );
+  }
+
+  return this.issueLoginChallenge(
+    account,
+    input.challenge_id,
+  );
+}
+
 
   // Rejects reused, revoked, or expired refresh tokens before issuing a replacement.
   async refreshSession(
@@ -200,20 +328,28 @@ export class AuthService {
     await this.repo.markEmailVerified(stored.userId);
   }
 
-  async resendVerification(
-    input: ResendVerificationDto,
-  ): Promise<string | null> {
-    const account = await this.repo.findAccountByEmail(input.email);
-    if (!account || account.emailVerified || !account.isActive) {
-      return null;
-    }
+ // Resend the registration verification email.
+async resendVerification(
+  input: ResendVerificationDto,
+): Promise<void> {
+  const account = await this.repo.findAccountByEmail(input.email);
 
-    await this.repo.revokeTokensByUserAndType(
-      account.profileId,
-      "email_verification",
-    );
-    return this.issueVerificationToken(account.profileId);
+  if (!account || account.emailVerified || !account.isActive) {
+    return;
   }
+
+  // Invalidate previous registration verification tokens.
+  await this.repo.revokeTokensByUserAndType(
+    account.profileId,
+    "email_verification",
+  );
+
+  const token = await this.issueVerificationToken(
+    account.profileId,
+  );
+
+  await sendVerificationEmail(account.email, token);
+}
 
   private async issueVerificationToken(profileId: number): Promise<string> {
     const { rawToken, tokenHash } = createOpaqueToken();
