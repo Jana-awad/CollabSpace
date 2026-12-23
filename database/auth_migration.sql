@@ -22,21 +22,26 @@ BEGIN
     END IF;
 END $$;
 
--- 2. Backfill any missing users_info.password_hash from users_account before removing duplication
-UPDATE users_info ui
-SET password_hash = ua.password_hash
-FROM users_account ua
-WHERE ui.account_id = ua.id
-  AND ui.password_hash IS NULL
-  AND ua.password_hash IS NOT NULL;
+-- 2. Preserve missing account passwords before removing
+-- the duplicate password column from users_info.
 
--- Backfill any missing users_account.password_hash from users_info (defensive)
-UPDATE users_account ua
-SET password_hash = ui.password_hash
-FROM users_info ui
-WHERE ui.account_id = ua.id
-  AND ua.password_hash IS NULL
-  AND ui.password_hash IS NOT NULL;
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'users_info'
+          AND column_name = 'password_hash'
+    ) THEN
+        UPDATE users_account ua
+        SET password_hash = ui.password_hash
+        FROM users_info ui
+        WHERE ui.account_id = ua.id
+          AND ua.password_hash IS NULL
+          AND ui.password_hash IS NOT NULL;
+    END IF;
+END $$;
 
 -- 3. Drop duplicate password & role columns from users_info (canonical source: users_account)
 ALTER TABLE users_info
@@ -69,10 +74,12 @@ ALTER TABLE users_account
     ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
--- 6. Harden auth_tokens for token rotation, revocation, and type safety
+-- 6. Add fields for token rotation and login OTP verification.
 ALTER TABLE auth_tokens
     ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS replaced_by_token_id INTEGER;
+    ADD COLUMN IF NOT EXISTS replaced_by_token_id INTEGER,
+    ADD COLUMN IF NOT EXISTS challenge_id UUID,
+    ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0;
 
 DO $$
 BEGIN
@@ -89,18 +96,40 @@ BEGIN
     END IF;
 END $$;
 
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1
-        FROM pg_constraint
-        WHERE conname = 'auth_tokens_token_type_check'
-    ) THEN
-        ALTER TABLE auth_tokens
-            ADD CONSTRAINT auth_tokens_token_type_check
-            CHECK (token_type IN ('email_verification', 'password_reset', 'refresh'));
-    END IF;
-END $$;
+-- Replace the old constraint so login OTP tokens are allowed.
+ALTER TABLE auth_tokens
+    DROP CONSTRAINT IF EXISTS auth_tokens_token_type_check;
+
+ALTER TABLE auth_tokens
+    ADD CONSTRAINT auth_tokens_token_type_check
+    CHECK (
+        token_type IN (
+            'email_verification',
+            'password_reset',
+            'refresh',
+            'login_otp'
+        )
+    );
+
+    -- Prevent negative OTP attempt counts.
+ALTER TABLE auth_tokens
+    DROP CONSTRAINT IF EXISTS auth_tokens_attempt_count_check;
+
+ALTER TABLE auth_tokens
+    ADD CONSTRAINT auth_tokens_attempt_count_check
+    CHECK (attempt_count >= 0);
+
+-- Every login OTP must have a challenge ID.
+ALTER TABLE auth_tokens
+    DROP CONSTRAINT IF EXISTS auth_tokens_login_challenge_check;
+
+ALTER TABLE auth_tokens
+    ADD CONSTRAINT auth_tokens_login_challenge_check
+    CHECK (
+        (token_type = 'login_otp' AND challenge_id IS NOT NULL)
+        OR
+        (token_type <> 'login_otp' AND challenge_id IS NULL)
+    );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_auth_tokens_type_hash
     ON auth_tokens (token_type, token_hash);
@@ -108,5 +137,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_auth_tokens_type_hash
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_user_active
     ON auth_tokens (user_id, token_type)
     WHERE used_at IS NULL AND revoked_at IS NULL;
+
+
+-- Prevent different OTP requests from sharing a challenge ID.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_auth_tokens_challenge_id
+    ON auth_tokens (challenge_id)
+    WHERE challenge_id IS NOT NULL;
+
 
 COMMIT;
