@@ -1,4 +1,3 @@
-// backend/src/modules/auth/authController.ts
 import type { NextFunction, Request, Response } from "express";
 import { AppError } from "../../errors/AppError.js";
 import {
@@ -6,6 +5,8 @@ import {
   registerSchema,
   resendVerificationSchema,
   verifyEmailSchema,
+  verifyLoginOtpSchema,
+  resendLoginOtpSchema,
 } from "../../dto/authValidation.js";
 import { authService, type AuthSessionResult } from "./authService.js";
 
@@ -35,7 +36,11 @@ function clearRefreshCookie(res: Response): void {
   });
 }
 
-function sendSessionResponse(res: Response, statusCode: number, session: AuthSessionResult): void {
+function sendSessionResponse(
+  res: Response,
+  statusCode: number,
+  session: AuthSessionResult,
+): void {
   setRefreshCookie(res, session.refreshToken, session.refreshExpiresAt);
 
   res.status(statusCode).json({
@@ -44,7 +49,11 @@ function sendSessionResponse(res: Response, statusCode: number, session: AuthSes
   });
 }
 
-export async function register(req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function register(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
   try {
     const input = registerSchema.parse(req.body);
     const created = await authService.register(input);
@@ -57,27 +66,73 @@ export async function register(req: Request, res: Response, next: NextFunction):
         roles: created.roles,
         emailVerified: created.emailVerified,
       },
-      // Useful during local/dev testing until email delivery is wired up.
-      ...(process.env.NODE_ENV !== "production" && {
-        verificationToken: created.verificationToken,
-      }),
+      
+      message: "Please check your email to verify your account.",
+
     });
   } catch (err) {
     next(err);
   }
 }
 
-export async function login(req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function login(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
   try {
     const input = loginSchema.parse(req.body);
-    const session = await authService.login(input);
-    sendSessionResponse(res, 200, session);
-  } catch (err) {
-    next(err);
+    const challenge = await authService.login(input);
+
+    // Do not return session tokens before OTP verification.
+    res.status(200).json(challenge);
+  } catch (error) {
+    next(error);
   }
 }
 
-export async function me(req: Request, res: Response, next: NextFunction): Promise<void> {
+
+
+// Verify the login OTP and create the authenticated session.
+export async function verifyLoginOtp(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const input = verifyLoginOtpSchema.parse(req.body);
+
+    const session = await authService.verifyLoginOtp(input);
+
+    sendSessionResponse(res, 200, session);
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Send another OTP for an existing login challenge.
+export async function resendLoginOtp(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const input = resendLoginOtpSchema.parse(req.body);
+
+    const challenge = await authService.resendLoginOtp(input);
+
+    res.status(200).json(challenge);
+  } catch (error) {
+    next(error);
+  }
+}
+
+
+export async function me(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
   try {
     if (!req.user) {
       throw new AppError(401, "UNAUTHORIZED", "Authentication required.");
@@ -89,9 +144,15 @@ export async function me(req: Request, res: Response, next: NextFunction): Promi
   }
 }
 
-export async function refresh(req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function refresh(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
   try {
-    const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME] as
+      | string
+      | undefined;
     const session = await authService.refreshSession(rawRefreshToken);
     sendSessionResponse(res, 200, session);
   } catch (err) {
@@ -99,9 +160,15 @@ export async function refresh(req: Request, res: Response, next: NextFunction): 
   }
 }
 
-export async function logout(req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function logout(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
   try {
-    const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+    const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME] as
+      | string
+      | undefined;
     await authService.logout(rawRefreshToken);
     clearRefreshCookie(res);
     res.status(204).send();
@@ -110,7 +177,11 @@ export async function logout(req: Request, res: Response, next: NextFunction): P
   }
 }
 
-export async function verifyEmail(req: Request, res: Response, next: NextFunction): Promise<void> {
+export async function verifyEmail(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
   try {
     const input = verifyEmailSchema.parse(req.body);
     await authService.verifyEmail(input);
@@ -127,15 +198,14 @@ export async function resendVerification(
 ): Promise<void> {
   try {
     const input = resendVerificationSchema.parse(req.body);
-    const verificationToken = await authService.resendVerification(input);
+
+    await authService.resendVerification(input);
 
     res.status(200).json({
-      message: "If the account is eligible, a verification token has been issued.",
-      ...(process.env.NODE_ENV !== "production" && verificationToken
-        ? { verificationToken }
-        : {}),
+      message:
+        "If the account is eligible, a verification email has been sent.",
     });
-  } catch (err) {
-    next(err);
+  } catch (error) {
+    next(error);
   }
 }

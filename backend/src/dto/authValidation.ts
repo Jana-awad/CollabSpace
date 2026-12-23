@@ -36,6 +36,22 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Password is required.").max(128),
 });
 
+
+// Validate the challenge ID and six-digit login code.
+export const verifyLoginOtpSchema = z.object({
+  challenge_id: z.uuid(),
+  code: z.string().regex(
+    /^\d{6}$/,
+    "Enter a valid six-digit code.",
+  ),
+});
+
+// A resend request requires an existing login challenge.
+export const resendLoginOtpSchema = z.object({
+  challenge_id: z.uuid(),
+});
+
+
 export const verifyEmailSchema = z.object({
   token: tokenSchema,
 });
@@ -60,3 +76,11 @@ export type VerifyEmailDto = z.infer<typeof verifyEmailSchema>;
 export type ResendVerificationDto = z.infer<typeof resendVerificationSchema>;
 export type ForgotPasswordDto = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordDto = z.infer<typeof resetPasswordSchema>;
+
+// Inferred DTO types for OTP login
+// This prevents invalid OTP formats from reaching the database.
+export type VerifyLoginOtpDto =
+  z.infer<typeof verifyLoginOtpSchema>;
+
+export type ResendLoginOtpDto =
+  z.infer<typeof resendLoginOtpSchema>;

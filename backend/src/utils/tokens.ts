@@ -21,6 +21,36 @@ export function hashOpaqueToken(rawToken: string): string {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
 }
 
+
+// Generate a secure six-digit login OTP.
+export function createLoginOtp(): string {
+  return crypto.randomInt(0, 1000000)
+    .toString()
+    .padStart(6, "0"); //ensures that a code such as 3842 becomes 003842
+}
+
+// Protect the OTP using the challenge ID and a private secret.
+export function hashLoginOtp(
+  challengeId: string,
+  code: string,
+): string {
+  const secret = process.env.OTP_HASH_SECRET;
+
+  if (!secret || secret.length < 32) {
+    throw new AppError(
+      500,
+      "CONFIG_ERROR",
+      "OTP secret is not configured correctly.",
+    );
+  }
+
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`${challengeId}:${code}`)
+    .digest("hex");
+}
+
+
 export function signAccessToken(payload: AccessTokenPayload): string {
   const secret = process.env.JWT_ACCESS_SECRET;
   if (!secret) {
