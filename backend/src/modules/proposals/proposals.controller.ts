@@ -4,16 +4,14 @@ import {
   createProposal,
   getMyProposals,
   withdrawProposal,
+  getProjectApplicants,
   ProposalServiceError,
 } from "./proposals.service.js";
 
 import { ProjectServiceError } from "../projects/projects.service.js";
 
 // CS-55: Create proposal controller
-export async function submitProposal(
-  req: Request,
-  res: Response
-) {
+export async function submitProposal(req: Request, res: Response) {
   try {
     const freelancerId = req.user?.profileId;
 
@@ -44,7 +42,6 @@ export async function submitProposal(
     });
 
     return res.status(201).json(proposal);
-
   } catch (error) {
     if (
       error instanceof ProposalServiceError ||
@@ -64,10 +61,7 @@ export async function submitProposal(
 }
 
 // CS-96: Retrieve my proposals
-export async function listMyProposals(
-  req: Request,
-  res: Response
-) {
+export async function listMyProposals(req: Request, res: Response) {
   try {
     const freelancerId = req.user?.profileId;
 
@@ -80,7 +74,6 @@ export async function listMyProposals(
     const proposals = await getMyProposals(freelancerId);
 
     return res.status(200).json(proposals);
-
   } catch (error) {
     if (error instanceof ProposalServiceError) {
       return res.status(error.statusCode).json({
@@ -97,10 +90,7 @@ export async function listMyProposals(
 }
 
 // CS-96: Withdraw my proposal
-export async function withdrawMyProposal(
-  req: Request,
-  res: Response
-) {
+export async function withdrawMyProposal(req: Request, res: Response) {
   try {
     const freelancerId = req.user?.profileId;
 
@@ -120,13 +110,50 @@ export async function withdrawMyProposal(
 
     const proposalId = Number(id);
 
-    const proposal = await withdrawProposal(
-      proposalId,
-      freelancerId
-    );
+    const proposal = await withdrawProposal(proposalId, freelancerId);
 
     return res.status(200).json(proposal);
+  } catch (error) {
+    if (error instanceof ProposalServiceError) {
+      return res.status(error.statusCode).json({
+        message: error.message,
+      });
+    }
 
+    console.error(error);
+
+    return res.status(500).json({
+      message: "Internal server error.",
+    });
+  }
+}
+// CS-98: Retrieve project applicants
+export async function listProjectApplicants(req: Request, res: Response) {
+  try {
+    const clientId = req.user?.profileId;
+
+    // Check authentication
+    if (!clientId) {
+      return res.status(401).json({
+        message: "Authentication required.",
+      });
+    }
+
+    // Validate project ID
+    const id = req.params.id;
+
+    if (typeof id !== "string" || !/^\d+$/.test(id)) {
+      return res.status(400).json({
+        message: "Invalid project ID.",
+      });
+    }
+
+    const projectId = Number(id);
+
+    // Retrieve project applicants
+    const applicants = await getProjectApplicants(projectId, clientId);
+
+    return res.status(200).json(applicants);
   } catch (error) {
     if (error instanceof ProposalServiceError) {
       return res.status(error.statusCode).json({
