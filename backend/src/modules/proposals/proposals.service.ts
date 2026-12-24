@@ -361,3 +361,165 @@ export async function getProjectApplicants(
 
   return result.rows;
 }
+// ==========================================
+// CS-58: Accept or reject a proposal
+// ==========================================
+
+export async function updateProposalStatus(
+  proposalId: number,
+  clientId: number,
+  status: "accepted" | "rejected",
+) {
+  // Validate proposal ID
+  if (
+    !Number.isSafeInteger(proposalId) ||
+    proposalId <= 0 ||
+    proposalId > 2147483647
+  ) {
+    throw new ProposalServiceError("Invalid proposal ID.", 400);
+  }
+
+  // Validate status
+  if (status !== "accepted" && status !== "rejected") {
+    throw new ProposalServiceError("Invalid proposal status.", 400);
+  }
+
+  const client = await db.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // Find the project associated with the proposal
+    const projectResult = await client.query(
+      `SELECT projects.*,
+              projects.application_deadline <= clock_timestamp()
+              AS applications_closed
+       FROM projects
+       JOIN proposals ON proposals.project_id = projects.id
+       WHERE proposals.id = $1
+       FOR UPDATE OF projects`,
+      [proposalId],
+    );
+
+    if (projectResult.rows.length === 0) {
+      throw new ProposalServiceError("Proposal not found.", 404);
+    }
+
+    const project = projectResult.rows[0];
+
+    // Only the project owner can accept or reject proposals
+    if (project.client_id !== clientId) {
+      throw new ProposalServiceError("You do not own this project.", 403);
+    }
+
+    // Applications must be closed
+    if (!project.applications_closed) {
+      throw new ProposalServiceError(
+        "Hiring decisions are available after applications close.",
+        409,
+      );
+    }
+
+    // Validate project status
+    if (project.status !== "open" && project.status !== "applications_closed") {
+      throw new ProposalServiceError(
+        "This project is no longer available for hiring.",
+        409,
+      );
+    }
+
+    // Find and lock the proposal
+    const proposalResult = await client.query(
+      `SELECT *
+       FROM proposals
+       WHERE id = $1
+       FOR UPDATE`,
+      [proposalId],
+    );
+
+    const proposal = proposalResult.rows[0];
+
+    if (!proposal) {
+      throw new ProposalServiceError("Proposal not found.", 404);
+    }
+
+    // Only pending proposals can be accepted or rejected
+    if (proposal.status !== "pending") {
+      throw new ProposalServiceError(
+        "Only pending proposals can be accepted or rejected.",
+        409,
+      );
+    }
+
+    // Prevent self-hiring
+    if (status === "accepted" && proposal.freelancer_id === clientId) {
+      throw new ProposalServiceError("You cannot hire yourself.", 403);
+    }
+
+    // Check whether another proposal has already been accepted
+    const acceptedProposal = await client.query(
+      `SELECT id
+       FROM proposals
+       WHERE project_id = $1
+       AND status = 'accepted'`,
+      [project.id],
+    );
+
+    if (acceptedProposal.rows.length > 0) {
+      throw new ProposalServiceError(
+        "A freelancer has already been hired.",
+        409,
+      );
+    }
+
+    // Update the selected proposal
+    const result = await client.query(
+      `UPDATE proposals
+       SET status = $1,
+           updated_at = NOW()
+       WHERE id = $2
+       AND status = 'pending'
+       RETURNING *`,
+      [status, proposalId],
+    );
+
+    if (result.rows.length === 0) {
+      throw new ProposalServiceError(
+        "This proposal is no longer pending.",
+        409,
+      );
+    }
+
+    // If the proposal is accepted
+    if (status === "accepted") {
+      // Reject all other pending proposals
+      await client.query(
+        `UPDATE proposals
+         SET status = 'rejected',
+             updated_at = NOW()
+         WHERE project_id = $1
+         AND id != $2
+         AND status = 'pending'`,
+        [project.id, proposalId],
+      );
+
+      // Move the project to in_progress
+      await client.query(
+        `UPDATE projects
+         SET status = 'in_progress',
+             updated_at = NOW()
+         WHERE id = $1`,
+        [project.id],
+      );
+    }
+
+    await client.query("COMMIT");
+
+    return result.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}

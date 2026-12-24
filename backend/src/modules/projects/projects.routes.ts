@@ -7,6 +7,7 @@ import {
   listMyProjects,
   listProjects,
   updateProject,
+  cancelProject,
 } from "./projects.controller.js";
 
 import { listProjectApplicants } from "../proposals/proposals.controller.js";
@@ -45,5 +46,11 @@ projectRouter.delete(
   requireRoles("client"),
   deleteProject,
 );
-
+// CS-58: Choose not to hire
+projectRouter.patch(
+  "/:id/status",
+  requireAuth,
+  requireRoles("client"),
+  cancelProject,
+);
 export default projectRouter;

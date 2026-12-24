@@ -5,7 +5,7 @@ import { ZodError } from "zod";
 import {
   createProjectSchema,
   updateProjectSchema,
-  projectDiscoverySchema
+  projectDiscoverySchema,
 } from "../../dto/projectValidation.js";
 
 // Import service functions.
@@ -17,6 +17,7 @@ import {
   listProjects as listProjectsService,
   ProjectServiceError,
   updateProject as updateProjectService,
+  cancelProjectWithoutHiring,
 } from "./projects.service.js";
 
 // ==============================
@@ -80,33 +81,22 @@ function sendError(res: Response, error: unknown) {
 // 1. LIST ALL PROJECTS
 // ==============================
 
-export async function listProjects(
-  req: Request,
-  res: Response
-) {
+export async function listProjects(req: Request, res: Response) {
   try {
     if (!req.user) {
-      throw new ProjectServiceError(
-        "Authentication required.",
-        401
-      );
+      throw new ProjectServiceError("Authentication required.", 401);
     }
 
     if (!req.user.roles.includes("freelancer")) {
       throw new ProjectServiceError(
         "Only freelancers can discover projects.",
-        403
+        403,
       );
     }
 
-    const filters = projectDiscoverySchema.parse(
-      req.query
-    );
+    const filters = projectDiscoverySchema.parse(req.query);
 
-    const projects = await listProjectsService(
-      req.user.profileId,
-      filters
-    );
+    const projects = await listProjectsService(req.user.profileId, filters);
 
     return res.status(200).json(projects);
   } catch (error) {
@@ -219,5 +209,49 @@ export async function deleteProject(req: Request, res: Response) {
     });
   } catch (error) {
     return sendError(res, error);
+  }
+}
+// CS-58: Cancel a project without hiring
+export async function cancelProject(req: Request, res: Response) {
+  try {
+    const clientId = req.user?.profileId;
+
+    if (!clientId) {
+      return res.status(401).json({
+        message: "Authentication required.",
+      });
+    }
+
+    const id = req.params.id;
+
+    if (typeof id !== "string" || !/^\d+$/.test(id)) {
+      return res.status(400).json({
+        message: "Invalid project ID.",
+      });
+    }
+
+    const projectId = Number(id);
+
+    if (req.body?.status !== "cancelled") {
+      return res.status(400).json({
+        message: "Invalid project status.",
+      });
+    }
+
+    const project = await cancelProjectWithoutHiring(projectId, clientId);
+
+    return res.status(200).json(project);
+  } catch (error) {
+    if (error instanceof ProjectServiceError) {
+      return res.status(error.statusCode).json({
+        message: error.message,
+      });
+    }
+
+    console.error(error);
+
+    return res.status(500).json({
+      message: "Internal server error.",
+    });
   }
 }

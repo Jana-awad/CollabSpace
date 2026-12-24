@@ -186,7 +186,7 @@ async function insertSkillLinks(
 
 export async function listProjects(
   freelancerId: number,
-  filters: ProjectDiscoveryData
+  filters: ProjectDiscoveryData,
 ) {
   await closeExpiredProjects();
 
@@ -260,7 +260,7 @@ export async function listProjects(
       filters.max_budget ?? null,
       filters.limit,
       offset,
-    ]
+    ],
   );
 
   return {
@@ -601,6 +601,106 @@ export async function deleteProject(clientId: number, projectId: number) {
   } catch (error) {
     await client.query("ROLLBACK");
 
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+// CS-58: Close a project without hiring
+export async function cancelProjectWithoutHiring(
+  projectId: number,
+  clientId: number,
+) {
+  // Validate project ID
+  if (
+    !Number.isSafeInteger(projectId) ||
+    projectId <= 0 ||
+    projectId > 2147483647
+  ) {
+    throw new ProjectServiceError("Invalid project ID.", 400);
+  }
+
+  const client = await db.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // Find and lock the project
+    const result = await client.query(
+      `SELECT *,
+              application_deadline <= clock_timestamp()
+              AS applications_closed
+       FROM projects
+       WHERE id = $1
+       FOR UPDATE`,
+      [projectId],
+    );
+
+    if (result.rows.length === 0) {
+      throw new ProjectServiceError("Project not found.", 404);
+    }
+
+    const project = result.rows[0];
+
+    // Verify ownership
+    if (project.client_id !== clientId) {
+      throw new ProjectServiceError("You do not own this project.", 403);
+    }
+
+    // Check application deadline
+    if (!project.applications_closed) {
+      throw new ProjectServiceError("Applications must be closed first.", 409);
+    }
+
+    // Validate project status
+    if (project.status !== "open" && project.status !== "applications_closed") {
+      throw new ProjectServiceError(
+        "This project cannot be cancelled through this action.",
+        409,
+      );
+    }
+
+    // Check whether a freelancer has been hired
+    const acceptedProposal = await client.query(
+      `SELECT id
+       FROM proposals
+       WHERE project_id = $1
+       AND status = 'accepted'`,
+      [projectId],
+    );
+
+    if (acceptedProposal.rows.length > 0) {
+      throw new ProjectServiceError(
+        "A freelancer has already been hired.",
+        409,
+      );
+    }
+
+    // Reject all pending proposals
+    await client.query(
+      `UPDATE proposals
+       SET status = 'rejected',
+           updated_at = NOW()
+       WHERE project_id = $1
+       AND status = 'pending'`,
+      [projectId],
+    );
+
+    // Cancel the project
+    const updatedProject = await client.query(
+      `UPDATE projects
+       SET status = 'cancelled',
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [projectId],
+    );
+
+    await client.query("COMMIT");
+
+    return updatedProject.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
     throw error;
   } finally {
     client.release();

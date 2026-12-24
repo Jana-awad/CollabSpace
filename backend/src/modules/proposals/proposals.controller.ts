@@ -5,6 +5,7 @@ import {
   getMyProposals,
   withdrawProposal,
   getProjectApplicants,
+  updateProposalStatus,
   ProposalServiceError,
 } from "./proposals.service.js";
 
@@ -154,6 +155,52 @@ export async function listProjectApplicants(req: Request, res: Response) {
     const applicants = await getProjectApplicants(projectId, clientId);
 
     return res.status(200).json(applicants);
+  } catch (error) {
+    if (error instanceof ProposalServiceError) {
+      return res.status(error.statusCode).json({
+        message: error.message,
+      });
+    }
+
+    console.error(error);
+
+    return res.status(500).json({
+      message: "Internal server error.",
+    });
+  }
+}
+// CS-58: Accept or reject a proposal
+export async function changeProposalStatus(req: Request, res: Response) {
+  try {
+    const clientId = req.user?.profileId;
+
+    if (!clientId) {
+      return res.status(401).json({
+        message: "Authentication required.",
+      });
+    }
+
+    const id = req.params.id;
+
+    if (typeof id !== "string" || !/^\d+$/.test(id)) {
+      return res.status(400).json({
+        message: "Invalid proposal ID.",
+      });
+    }
+
+    const proposalId = Number(id);
+
+    const status = req.body?.status;
+
+    if (status !== "accepted" && status !== "rejected") {
+      return res.status(400).json({
+        message: "Status must be accepted or rejected.",
+      });
+    }
+
+    const proposal = await updateProposalStatus(proposalId, clientId, status);
+
+    return res.status(200).json(proposal);
   } catch (error) {
     if (error instanceof ProposalServiceError) {
       return res.status(error.statusCode).json({
