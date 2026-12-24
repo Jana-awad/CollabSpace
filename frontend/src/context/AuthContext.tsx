@@ -6,12 +6,14 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
-import { authApi, type AuthSessionResponse } from "../api/auth";
+import { authApi, type AuthSessionUser } from "../api/auth";
 import { errorMessage, getAccessToken, setAccessToken } from "../api/http";
 import type { Role, UserInfo } from "../types";
 
-export type SessionUpdate = Partial<AuthSessionResponse> & {
-  user?: UserInfo;
+// Support both authentication responses and profile updates.
+export type SessionUpdate = {
+  accessToken?: string;
+  user?: AuthSessionUser | UserInfo;
 };
 
 interface AuthState {
@@ -66,29 +68,42 @@ function buildUserFromSession(
   fallbackEmail = "",
 ): UserInfo | null {
   if (s.user) {
-    const rawUser = s.user as UserInfo & {
-      roles?: unknown;
-      fullName?: string;
-      accountId?: number;
-      emailVerified?: boolean;
-    };
+  const rawUser = s.user;
 
-    const parsedName = splitFullName(rawUser.fullName);
-    const firstName = rawUser.first_name || parsedName.firstName;
-    const lastName = rawUser.last_name || parsedName.lastName;
-    const accountId = rawUser.account_id ?? rawUser.accountId ?? 0;
-
+  // Profile updates already use the frontend user format.
+  if ("id" in rawUser) {
     return {
-      ...s.user,
-      id: rawUser.id ?? accountId,
-      account_id: accountId,
-      first_name: firstName,
-      last_name: lastName,
-      email: rawUser.email || fallbackEmail,
-      is_verified: rawUser.is_verified ?? rawUser.emailVerified ?? false,
-      role: normalizeRoles(rawUser.role ?? rawUser.roles),
+      ...rawUser,
+      role: normalizeRoles(rawUser.role),
     };
   }
+
+  // Authentication responses need to be converted.
+  const parsedName = splitFullName(rawUser.fullName);
+  const now = new Date().toISOString();
+
+  // Convert the authentication response into the frontend user format.
+  return {
+    id: rawUser.profileId,
+    account_id: rawUser.accountId,
+
+    first_name: parsedName.firstName,
+    last_name: parsedName.lastName,
+    email: rawUser.email || fallbackEmail,
+
+    role: normalizeRoles(rawUser.roles),
+    is_verified: rawUser.emailVerified,
+
+    // Full profile information is loaded separately.
+    profile_image_url: null,
+    bio: null,
+    professional_title: null,
+    years_of_experience: null,
+    availability_status: null,
+    created_at: now,
+    updated_at: now,
+  };
+}
 
   const claims = s.accessToken ? decodeJwtPayload(s.accessToken) : null;
   const email =

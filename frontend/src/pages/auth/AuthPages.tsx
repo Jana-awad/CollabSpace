@@ -1,11 +1,11 @@
-import { useState, type SubmitEvent } from "react";
+import { useState, useEffect, type SubmitEvent } from "react";
 import {
   Link,
   useLocation,
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
-import { authApi } from "../../api/auth";
+import { authApi, type LoginChallenge } from "../../api/auth";
 import { useAuth } from "../../context/AuthContext";
 import { useAction } from "../../hooks/useAction";
 import {
@@ -14,13 +14,13 @@ import {
   Submit,
   Notice,
   LinkButton,
+  Button,
 } from "../../components/common/UI";
 import type { Role } from "../../types";
 import { roleHome } from "../../utils/format";
 
 interface VerifyState {
   email?: string;
-  verificationToken?: string;
 }
 
 function AuthFrame({
@@ -48,25 +48,185 @@ export function Login() {
   const a = useAction();
   const navigate = useNavigate();
   const { setSession } = useAuth();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  
+
+  // Store the current OTP challenge and the entered code.
+  const [challenge, setChallenge] = useState<LoginChallenge | null>(null);
+
+  // Stores the six-digit OTP entered by the user
+  const [code, setCode] = useState("");
+
+  // Used to display the expiry time and resend cooldown.
+  const [now, setNow] = useState(Date.now());
+  const [resendAt, setResendAt] = useState(0);
+
+  useEffect(() => {
+    if (!challenge) return;
+
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+
+    // Stop the timer when the OTP screen is closed.
+    return () => window.clearInterval(timer);
+  }, [challenge]);
+
+  //Displays how long the current OTP remains valid
+  const secondsLeft = challenge
+    ? Math.max(0, Math.ceil((Date.parse(challenge.expires_at) - now) / 1000))
+    : 0;
+
+  //Prevents immediate repeated resend requests
+  const resendSeconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
+
+  const expired = secondsLeft === 0;
+
+  // Save a new challenge and start the resend cooldown.
+  function acceptChallenge(next: LoginChallenge) {
+    const currentTime = Date.now();
+
+    setChallenge(next);
+    setCode("");
+    setPassword("");
+    setNow(currentTime);
+    setResendAt(currentTime + 30000);
+  }
+
+  // Step 1: Check credentials and request the login OTP.
   async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
-    const trimmedEmail = email.trim();
-    const session = await a.run(() =>
-      authApi.login(trimmedEmail, password),
-    );
-    if (session) {
-      setSession(session, trimmedEmail);
-      const primaryRole = session.user?.role?.[0] ?? "freelancer";
-      navigate(roleHome(primaryRole), { replace: true });
+
+    const result = await a.run(() => authApi.login(email.trim(), password));
+
+    if (!result) return;
+
+    if (result.requires_otp && result.challenge_id) {
+      acceptChallenge(result);
+    } else {
+      a.setError("Unable to start login verification.");
     }
   }
 
+  // Step 2: Verify the OTP before creating a frontend session.
+  // Sends the OTP to the backend
+  async function verifyCode(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (!challenge) return;
+
+    if (expired) {
+      a.setError("Your code has expired. Please sign in again.");
+      return;
+    }
+
+    if (!/^\d{6}$/.test(code)) {
+      a.setError("Enter a valid six-digit code.");
+      return;
+    }
+
+    const session = await a.run(() =>
+      authApi.verifyLoginOtp(challenge.challenge_id, code),
+    );
+
+    if (!session) return;
+
+    const primaryRole = session.user?.roles?.[0];
+
+    if (!session.accessToken || !primaryRole) {
+      a.setError("Unable to create an authenticated session.");
+      return;
+    }
+
+    // Only successful OTP verification can establish the authenticated session.
+    setSession(session, challenge.email);
+
+    setCode("");
+    navigate(roleHome(primaryRole), { replace: true });
+  }
+
+  // Request a replacement login code.
+  async function resendCode() {
+    if (!challenge || expired || resendSeconds > 0) return;
+
+    const result = await a.run(
+      () => authApi.resendLoginOtp(challenge.challenge_id),
+      "A new login code has been sent to your email.",
+    );
+
+    if (result) {
+      // Resending returns a new challenge ID.
+      acceptChallenge(result);
+    }
+  }
+
+  // Return to the email and password form.
+  function backToLogin() {
+    setChallenge(null);
+    setCode("");
+    setPassword("");
+    a.setError("");
+  }
+
+  // Display the OTP screen after successful password validation.
+  if (challenge) {
+    return (
+      <AuthFrame title="Verify your login.">
+        <p>Enter the six-digit code sent to {challenge.email}.</p>
+
+        {expired ? (
+          <Notice error="Your code has expired. Please sign in again." />
+        ) : (
+          <p>Code expires in {secondsLeft} seconds.</p>
+        )}
+
+        <form onSubmit={verifyCode}>
+          <label>
+            Verification code
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              pattern="[0-9]{6}"
+              placeholder="000000"
+              required
+              disabled={expired || a.busy}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </label>
+
+          <Notice error={a.error} success={a.success} />
+
+          <Button type="submit" disabled={a.busy || expired}>
+            {a.busy ? "Please wait..." : "Verify and sign in"}
+          </Button>
+
+          <Button
+            variant="outline"
+            disabled={a.busy || expired || resendSeconds > 0}
+            onClick={() => void resendCode()}
+          >
+            {resendSeconds > 0
+              ? `Resend code (${resendSeconds}s)`
+              : "Resend code"}
+          </Button>
+
+          <Button variant="outline" disabled={a.busy} onClick={backToLogin}>
+            Back to sign in
+          </Button>
+        </form>
+      </AuthFrame>
+    );
+  }
+
+  // Display the normal sign-in form before requesting an OTP.
   return (
     <AuthFrame title="Welcome back.">
       <p>Sign in to your CollabSpace workspace.</p>
+
       <form onSubmit={submit}>
         <label>
           Email
@@ -78,6 +238,7 @@ export function Login() {
             onChange={(e) => setEmail(e.target.value)}
           />
         </label>
+
         <label>
           Password
           <input
@@ -88,12 +249,15 @@ export function Login() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
+
         <Notice error={a.error} />
         <Submit busy={a.busy}>Sign in</Submit>
       </form>
+
       <p>
         Need to verify an account? <Link to="/verify">Verify email</Link>
       </p>
+
       <p>
         New to CollabSpace? <Link to="/register">Create an account</Link>
       </p>
@@ -131,10 +295,10 @@ export function Register() {
       }),
     );
     if (res) {
+      // The verification token is delivered by email.
       navigate("/verify", {
         state: {
           email: trimmedEmail,
-          verificationToken: res.verificationToken,
         } satisfies VerifyState,
       });
     }
@@ -222,27 +386,46 @@ export function Verify() {
   const location = useLocation();
   const navigate = useNavigate();
   const a = useAction();
-  const state = (location.state as VerifyState | null) || null;
-  const [token, setToken] = useState(state?.verificationToken ?? "");
 
+  const state = (location.state as VerifyState | null) || null;
+
+  const [token, setToken] = useState("");
+  const [email, setEmail] = useState(state?.email ?? "");
+
+  // Verify the registration email using the received token.
   async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
-    const res = await a.run(
-      () => authApi.verifyEmail(token.trim()),
-      "Email verified. You can now sign in.",
+
+    const res = await a.run(() =>
+      authApi.verifyEmail(token.trim()),
     );
+
     if (res) {
       navigate("/login", { replace: true });
+    }
+  }
+
+  // Request a new registration verification email.
+  async function resendEmail(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    const res = await a.run(
+      () => authApi.resendVerification(email.trim()),
+      "If the account is eligible, a verification email has been sent.",
+    );
+
+    if (res) {
+      setToken("");
     }
   }
 
   return (
     <AuthFrame title="Verify your email.">
       <p>
-        {state?.email
-          ? `Enter the verification token for ${state.email} to activate your account.`
-          : "Enter the verification token to activate your account."}
+        Enter the verification token sent to your email
+        to activate your account.
       </p>
+
       <form onSubmit={submit}>
         <label>
           Verification token
@@ -253,10 +436,38 @@ export function Verify() {
             placeholder="Paste verification token"
           />
         </label>
-        <Notice error={a.error} success={a.success} />
+
         <Submit busy={a.busy}>Verify email</Submit>
       </form>
-      <LinkButton to="/login">Back to sign in</LinkButton>
+
+      <p>Didn't receive the verification email?</p>
+
+      <form onSubmit={resendEmail}>
+        <label>
+          Email
+          <input
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </label>
+
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={a.busy}
+        >
+          Resend verification email
+        </Button>
+      </form>
+
+      <Notice error={a.error} success={a.success} />
+
+      <LinkButton to="/login">
+        Back to sign in
+      </LinkButton>
     </AuthFrame>
   );
 }
