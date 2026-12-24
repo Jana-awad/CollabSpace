@@ -30,7 +30,10 @@ export interface AuthTokenRecord {
 }
 
 // Falls back to placeholders if a user only enters a single name token.
-function splitFullName(fullName: string): { firstName: string; lastName: string } {
+function splitFullName(fullName: string): {
+  firstName: string;
+  lastName: string;
+} {
   const parts = fullName.trim().split(/\s+/);
   const firstName = parts[0] || "User";
   const lastName = parts.slice(1).join(" ") || "Account";
@@ -63,7 +66,9 @@ export class AuthRepository {
     return result.rows[0] ?? null;
   }
 
-  async findAccountByProfileId(profileId: number): Promise<UserAccountRecord | null> {
+  async findAccountByProfileId(
+    profileId: number,
+  ): Promise<UserAccountRecord | null> {
     const result = await this.pool.query<UserAccountRecord>(
       `
       SELECT
@@ -242,30 +247,28 @@ export class AuthRepository {
     );
   }
 
-
   // Store a new login OTP and invalidate previous login codes.
-async saveLoginOtp(params: {
-  userId: number;
-  challengeId: string;
-  tokenHash: string;
-  expiresAt: Date;
-  previousChallengeId?: string;
-  maxAttempts: number;
-}): Promise<Date> {
-  const client = await this.pool.connect();
+  async saveLoginOtp(params: {
+    userId: number;
+    challengeId: string;
+    tokenHash: string;
+    expiresAt: Date;
+    previousChallengeId?: string;
+    maxAttempts: number;
+  }): Promise<Date> {
+    const client = await this.pool.connect();
 
-  try {
-    await client.query("BEGIN");
+    try {
+      await client.query("BEGIN");
 
-    // Prevent simultaneous OTP generation for the same user.
-    await client.query(
-      "SELECT id FROM users_info WHERE id = $1 FOR UPDATE",
-      [params.userId],
-    );
+      // Prevent simultaneous OTP generation for the same user.
+      await client.query("SELECT id FROM users_info WHERE id = $1 FOR UPDATE", [
+        params.userId,
+      ]);
 
-    // Limit email requests to prevent repeated OTP generation.
-    const recent = await client.query(
-      `SELECT COUNT(*)::int AS total,
+      // Limit email requests to prevent repeated OTP generation.
+      const recent = await client.query(
+        `SELECT COUNT(*)::int AS total,
               (COUNT(*) FILTER (
                 WHERE created_at > NOW() - INTERVAL '30 seconds'
               ))::int AS recent
@@ -273,27 +276,24 @@ async saveLoginOtp(params: {
        WHERE user_id = $1
          AND token_type = 'login_otp'
          AND created_at > NOW() - INTERVAL '15 minutes'`,
-      [params.userId],
-    );
-
-    if (
-      recent.rows[0].recent > 0 ||
-      recent.rows[0].total >= 5
-    ) {
-      throw new AppError(
-        429,
-        "OTP_RATE_LIMIT",
-        "Too many code requests. Please try again later.",
+        [params.userId],
       );
-    }
 
-    let expiresAt = params.expiresAt;
-    let attemptCount = 0;
+      if (recent.rows[0].recent > 0 || recent.rows[0].total >= 5) {
+        throw new AppError(
+          429,
+          "OTP_RATE_LIMIT",
+          "Too many code requests. Please try again later.",
+        );
+      }
 
-    // When resending, preserve the original expiry and attempt count.
-    if (params.previousChallengeId) {
-      const previous = await client.query(
-        `SELECT expires_at, attempt_count
+      let expiresAt = params.expiresAt;
+      let attemptCount = 0;
+
+      // When resending, preserve the original expiry and attempt count.
+      if (params.previousChallengeId) {
+        const previous = await client.query(
+          `SELECT expires_at, attempt_count
          FROM auth_tokens
          WHERE user_id = $1
            AND challenge_id = $2
@@ -303,39 +303,35 @@ async saveLoginOtp(params: {
            AND expires_at > clock_timestamp()
            AND attempt_count < $3
          FOR UPDATE`,
-        [
-          params.userId,
-          params.previousChallengeId,
-          params.maxAttempts,
-        ],
-      );
-
-      if (previous.rows.length === 0) {
-        throw new AppError(
-          400,
-          "INVALID_CHALLENGE",
-          "Login challenge is no longer valid. Please sign in again.",
+          [params.userId, params.previousChallengeId, params.maxAttempts],
         );
+
+        if (previous.rows.length === 0) {
+          throw new AppError(
+            400,
+            "INVALID_CHALLENGE",
+            "Login challenge is no longer valid. Please sign in again.",
+          );
+        }
+
+        expiresAt = previous.rows[0].expires_at;
+        attemptCount = previous.rows[0].attempt_count;
       }
 
-      expiresAt = previous.rows[0].expires_at;
-      attemptCount = previous.rows[0].attempt_count;
-    }
-
-    // Invalidate previous unused login OTPs.
-    await client.query(
-      `UPDATE auth_tokens
+      // Invalidate previous unused login OTPs.
+      await client.query(
+        `UPDATE auth_tokens
        SET revoked_at = NOW()
        WHERE user_id = $1
          AND token_type = 'login_otp'
          AND used_at IS NULL
          AND revoked_at IS NULL`,
-      [params.userId],
-    );
+        [params.userId],
+      );
 
-    // Store only the protected OTP hash.
-    await client.query(
-      `INSERT INTO auth_tokens (
+      // Store only the protected OTP hash.
+      await client.query(
+        `INSERT INTO auth_tokens (
          user_id,
          token_hash,
          token_type,
@@ -344,58 +340,54 @@ async saveLoginOtp(params: {
          attempt_count
        )
        VALUES ($1, $2, 'login_otp', $3, $4, $5)`,
-      [
-        params.userId,
-        params.tokenHash,
-        expiresAt,
-        params.challengeId,
-        attemptCount,
-      ],
-    );
+        [
+          params.userId,
+          params.tokenHash,
+          expiresAt,
+          params.challengeId,
+          attemptCount,
+        ],
+      );
 
-    await client.query("COMMIT");
+      await client.query("COMMIT");
 
-    return expiresAt;
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
+      return expiresAt;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
-}
 
-
-// Find the user associated with an active login challenge.
-async findLoginOtpOwner(
-  challengeId: string,
-): Promise<number | null> {
-  const result = await this.pool.query(
-    `SELECT user_id
+  // Find the user associated with an active login challenge.
+  async findLoginOtpOwner(challengeId: string): Promise<number | null> {
+    const result = await this.pool.query(
+      `SELECT user_id
      FROM auth_tokens
      WHERE challenge_id = $1
        AND token_type = 'login_otp'
        AND used_at IS NULL
        AND revoked_at IS NULL
        AND expires_at > NOW()`,
-    [challengeId],
-  );
+      [challengeId],
+    );
 
-  if (result.rows.length === 0) {
-    return null;
+    if (result.rows.length === 0) {
+      return null;
+    }
+
+    return result.rows[0].user_id;
   }
 
-  return result.rows[0].user_id;
-}
-
-
-// Check the OTP and consume it only once.
-async checkLoginOtp(
-  challengeId: string,
-  tokenHash: string,
-  maxAttempts: number,
-): Promise<number | null> {
-  const result = await this.pool.query(
-    `UPDATE auth_tokens
+  // Check the OTP and consume it only once.
+  async checkLoginOtp(
+    challengeId: string,
+    tokenHash: string,
+    maxAttempts: number,
+  ): Promise<number | null> {
+    const result = await this.pool.query(
+      `UPDATE auth_tokens
      SET attempt_count = attempt_count +
          CASE WHEN token_hash = $2 THEN 0 ELSE 1 END,
          used_at =
@@ -410,44 +402,147 @@ async checkLoginOtp(
        AND expires_at > clock_timestamp()
        AND attempt_count < $3
      RETURNING user_id, (token_hash = $2) AS verified`,
-    [challengeId, tokenHash, maxAttempts],
-  );
+      [challengeId, tokenHash, maxAttempts],
+    );
 
-  if (
-    result.rows.length === 0 ||
-    !result.rows[0].verified
-  ) {
-    return null;
+    if (result.rows.length === 0 || !result.rows[0].verified) {
+      return null;
+    }
+
+    return result.rows[0].user_id;
   }
 
-  return result.rows[0].user_id;
-}
-
-
-// Invalidate this challenge if email delivery fails.
-async revokeLoginOtp(challengeId: string): Promise<void> {
-  await this.pool.query(
-    `UPDATE auth_tokens
+  // Invalidate this challenge if email delivery fails.
+  async revokeLoginOtp(challengeId: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE auth_tokens
      SET revoked_at = NOW()
      WHERE challenge_id = $1
        AND token_type = 'login_otp'
        AND used_at IS NULL
        AND revoked_at IS NULL`,
-    [challengeId],
-  );
-}
-
-  async markEmailVerified(profileId: number): Promise<void> {
-    await this.pool.query(
-      `
-      UPDATE users_info
-      SET
-        is_verified = TRUE,
-        updated_at = NOW()
-      WHERE id = $1
-      `,
-      [profileId],
+      [challengeId],
     );
+  }
+
+  // Verify the user's email and consume the token together.
+  async verifyEmailAtomically(tokenHash: string): Promise<void> {
+    const client = await this.pool.connect();
+
+    try {
+      await client.query("BEGIN");
+
+      // Consume only a valid, unused verification token.
+      const token = await client.query(
+        `UPDATE auth_tokens
+       SET used_at = clock_timestamp()
+       WHERE token_hash = $1
+         AND token_type = 'email_verification'
+         AND used_at IS NULL
+         AND revoked_at IS NULL
+         AND expires_at > clock_timestamp()
+       RETURNING user_id`,
+        [tokenHash],
+      );
+
+      if (token.rowCount !== 1) {
+        throw new AppError(
+          400,
+          "INVALID_VERIFICATION_TOKEN",
+          "Verification token is invalid or expired.",
+        );
+      }
+
+      // Mark the user's email as verified.
+      const profile = await client.query(
+        `UPDATE users_info
+       SET is_verified = TRUE,
+           updated_at = NOW()
+       WHERE id = $1
+         AND is_verified = FALSE`,
+        [token.rows[0].user_id],
+      );
+
+      if (profile.rowCount !== 1) {
+        throw new AppError(
+          400,
+          "INVALID_VERIFICATION_TOKEN",
+          "Email is already verified or unavailable.",
+        );
+      }
+
+      await client.query("COMMIT");
+    } catch (error) {
+      // Undo changes if either operation fails.
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Securely replace an existing refresh token.
+  async rotateRefreshToken(params: {
+    previousTokenId: number;
+    userId: number;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<void> {
+    const client = await this.pool.connect();
+
+    try {
+      await client.query("BEGIN");
+
+      // Consume the previous token only once.
+      const previous = await client.query(
+        `UPDATE auth_tokens
+       SET used_at = clock_timestamp()
+       WHERE id = $1
+         AND user_id = $2
+         AND token_type = 'refresh'
+         AND used_at IS NULL
+         AND revoked_at IS NULL
+         AND expires_at > clock_timestamp()
+       RETURNING id`,
+        [params.previousTokenId, params.userId],
+      );
+
+      if (previous.rowCount !== 1) {
+        throw new AppError(
+          401,
+          "INVALID_REFRESH_TOKEN",
+          "Refresh token is invalid or expired.",
+        );
+      }
+
+      // Create a replacement token.
+      const replacement = await client.query(
+        `INSERT INTO auth_tokens (
+         user_id,
+         token_hash,
+         token_type,
+         expires_at
+       )
+       VALUES ($1, $2, 'refresh', $3)
+       RETURNING id`,
+        [params.userId, params.tokenHash, params.expiresAt],
+      );
+
+      // Link the previous token with its replacement.
+      await client.query(
+        `UPDATE auth_tokens
+       SET replaced_by_token_id = $1
+       WHERE id = $2`,
+        [replacement.rows[0].id, params.previousTokenId],
+      );
+
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 }
 
