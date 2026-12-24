@@ -19,6 +19,65 @@ import {
 } from "../../components/common/UI";
 import { dateTime, effectiveStatus, fullName, money } from "../../utils/format";
 import type { Project, Proposal } from "../../types";
+// CS-59: Compare project applicants
+function ApplicantComparison({
+  applicants,
+  currency,
+}: {
+  applicants: Proposal[];
+  currency: string;
+}) {
+  if (applicants.length < 2) return null;
+
+  return (
+    <div className="project">
+      <h2>Compare Applicants</h2>
+      <p>Compare proposals before making a hiring decision.</p>
+
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ width: "100%", textAlign: "left" }}>
+          <thead>
+            <tr>
+              <th>Freelancer</th>
+              <th>Price</th>
+              <th>Duration</th>
+              <th>Experience</th>
+              <th>Skills</th>
+              <th>Cover Letter</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {applicants.map((item) => (
+              <tr key={item.id}>
+                <td>{fullName(item.freelancer)}</td>
+
+                <td>{money(item.proposed_price, currency)}</td>
+
+                <td>{item.estimated_duration_days} days</td>
+
+                <td>{item.freelancer?.years_of_experience ?? "N/A"}</td>
+
+                <td>
+                  {item.freelancer?.skills
+                    ?.map((s) => s.skill?.name || s.skill_id)
+                    .join(", ") || "No skills listed"}
+                </td>
+
+                <td>{item.cover_letter}</td>
+
+                <td>
+                  <Badge status={item.status} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 function ApplicantList({ project: p }: { project: Project }) {
   const nav = useNavigate(),
     a = useAction(),
@@ -127,6 +186,7 @@ function ApplicantList({ project: p }: { project: Project }) {
           );
           return (
             <>
+              <ApplicantComparison applicants={sorted} currency={p.currency} />
               {items.length ? (
                 <div className="stack">
                   {sorted.map((item, index) => {
