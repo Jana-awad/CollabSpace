@@ -4,6 +4,7 @@ import {
   submitProposal,
   listMyProposals,
   withdrawMyProposal,
+  changeProposalStatus,
 } from "./proposals.controller.js";
 
 import { requireAuth, requireRoles } from "../../middlewares/authMiddleware.js";
@@ -32,6 +33,14 @@ proposalRouter.patch(
   requireAuth,
   requireRoles("freelancer"),
   withdrawMyProposal,
+);
+
+// CS-58: Accept or reject a proposal
+proposalRouter.patch(
+  "/:id/status",
+  requireAuth,
+  requireRoles("client"),
+  changeProposalStatus,
 );
 
 export default proposalRouter;
