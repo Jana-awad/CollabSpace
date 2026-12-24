@@ -16,7 +16,7 @@ import {
   LinkButton,
   Button,
 } from "../../components/common/UI";
-import type { Role } from "../../types";
+import type { MarketplaceRole } from "../../types";
 import { roleHome } from "../../utils/format";
 
 interface VerifyState {
@@ -132,15 +132,21 @@ export function Login() {
 
     if (!session) return;
 
-    const primaryRole = session.user?.roles?.[0];
-
-    if (!session.accessToken || !primaryRole) {
+    if (!session.accessToken) {
       a.setError("Unable to create an authenticated session.");
       return;
     }
 
-    // Only successful OTP verification can establish the authenticated session.
-    setSession(session, challenge.email);
+    // Use the validated and normalized user from AuthContext.
+    const signedInUser = setSession(session, challenge.email);
+
+    if (!signedInUser || signedInUser.role.length === 0) {
+      a.setError("Unable to create an authenticated session.");
+      return;
+    }
+
+    // Redirect according to the user's permitted role.
+    const primaryRole = signedInUser.role[0];
 
     setCode("");
     navigate(roleHome(primaryRole), { replace: true });
@@ -274,12 +280,29 @@ export function Register() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [role, setRole] = useState<Role>(
+  // Store all selected marketplace roles.
+  const [roles, setRoles] = useState<MarketplaceRole[]>([
     params.get("role") === "client" ? "client" : "freelancer",
-  );
+  ]);
+
+  // Add or remove a role when a checkbox is selected.
+  function toggleRole(role: MarketplaceRole) {
+    if (roles.includes(role)) {
+      setRoles(roles.filter((r) => r !== role));
+    } else {
+      setRoles([...roles, role]);
+    }
+  }
 
   async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
+
+    // The user must select at least one marketplace role.
+    if (roles.length === 0) {
+      a.setError("Please select at least one role.");
+      return;
+    }
+
     if (password !== confirm) {
       a.setError("Passwords must match.");
       return;
@@ -291,7 +314,7 @@ export function Register() {
         fullName,
         email: trimmedEmail,
         password,
-        role,
+        roles,
       }),
     );
     if (res) {
@@ -339,17 +362,22 @@ export function Register() {
         </label>
         <fieldset>
           <legend>How will you use CollabSpace?</legend>
-          {(["freelancer", "client"] as Role[]).map((r) => (
+
+          {(["freelancer", "client"] as MarketplaceRole[]).map((r) => (
             <label className="check" key={r}>
               <input
-                type="radio"
-                name="role"
-                checked={role === r}
-                onChange={() => setRole(r)}
+                type="checkbox"
+                name="roles"
+                value={r}
+                checked={roles.includes(r)}
+                onChange={() => toggleRole(r)}
               />
+
               {r === "client" ? "Hire talent" : "Work as a freelancer"}
             </label>
           ))}
+
+          <p>You can select one or both roles.</p>
         </fieldset>
         <label>
           Password (at least 8 characters)
@@ -396,9 +424,7 @@ export function Verify() {
   async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    const res = await a.run(() =>
-      authApi.verifyEmail(token.trim()),
-    );
+    const res = await a.run(() => authApi.verifyEmail(token.trim()));
 
     if (res) {
       navigate("/login", { replace: true });
@@ -422,8 +448,8 @@ export function Verify() {
   return (
     <AuthFrame title="Verify your email.">
       <p>
-        Enter the verification token sent to your email
-        to activate your account.
+        Enter the verification token sent to your email to activate your
+        account.
       </p>
 
       <form onSubmit={submit}>
@@ -454,20 +480,14 @@ export function Verify() {
           />
         </label>
 
-        <Button
-          type="submit"
-          variant="outline"
-          disabled={a.busy}
-        >
+        <Button type="submit" variant="outline" disabled={a.busy}>
           Resend verification email
         </Button>
       </form>
 
       <Notice error={a.error} success={a.success} />
 
-      <LinkButton to="/login">
-        Back to sign in
-      </LinkButton>
+      <LinkButton to="/login">Back to sign in</LinkButton>
     </AuthFrame>
   );
 }

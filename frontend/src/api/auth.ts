@@ -1,11 +1,13 @@
-import { post, setAccessToken } from "./http";
-import type { Challenge, Role } from "../types";
+import { post, setAccessToken, refreshAuthSession } from "./http";
+import type { Challenge, Role, MarketplaceRole } from "../types";
 
 export interface RegisterPayload {
   fullName: string;
   email: string;
   password: string;
-  role: Role;
+
+  // A user may register with one or both marketplace roles.
+  roles: MarketplaceRole[];
 }
 
 // User information returned by the backend.
@@ -14,7 +16,9 @@ export interface AuthSessionUser {
   profileId: number;
   email: string;
   fullName: string;
-  roles: Role[];
+  // Support the canonical roles field and older role responses.
+  roles?: Role[] | Role;
+  role?: Role[] | Role;
   emailVerified: boolean;
 }
 
@@ -65,11 +69,8 @@ export const authApi = {
       challenge_id: challengeId,
     }),
 
-  refresh: async () => {
-    const res = await post<AuthSessionResponse>("/auth/refresh");
-    if (res?.accessToken) setAccessToken(res.accessToken);
-    return res;
-  },
+  // Share the refresh request to avoid concurrent token rotation.
+  refresh: () => refreshAuthSession(),
 
   logout: async () => {
     try {

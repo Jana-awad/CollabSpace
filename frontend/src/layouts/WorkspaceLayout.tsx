@@ -26,6 +26,22 @@ export default function WorkspaceLayout() {
   const nav = useNavigate();
   const action = useAction();
   if (!user) return null;
+
+  const allowedRoles = user.role;
+
+  // Only allow navigation to roles owned by the current user.
+  function switchWorkspace(nextRole: string) {
+    const permittedRole = allowedRoles.find((role) => role === nextRole);
+
+    if (!permittedRole) {
+      action.setError("You do not have access to this workspace.");
+      return;
+    }
+
+    action.setError("");
+    nav(roleHome(permittedRole));
+  }
+
   const links =
     active === "admin"
       ? [
@@ -62,9 +78,10 @@ export default function WorkspaceLayout() {
           <select
             id="role-select"
             value={active}
-            onChange={(e) => nav(roleHome(e.target.value as Role))}
+            disabled={allowedRoles.length <= 1}
+            onChange={(e) => switchWorkspace(e.target.value)}
           >
-            {user.role.map((r) => (
+            {allowedRoles.map((r) => (
               <option key={r} value={r}>
                 {label(r)}
               </option>

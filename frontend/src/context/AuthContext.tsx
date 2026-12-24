@@ -7,7 +7,12 @@ import {
   type ReactNode,
 } from "react";
 import { authApi, type AuthSessionUser } from "../api/auth";
-import { errorMessage, getAccessToken, setAccessToken } from "../api/http";
+import {
+  errorMessage,
+  getAccessToken,
+  setAccessToken,
+  isUnauthorized,
+} from "../api/http";
 import type { Role, UserInfo } from "../types";
 
 // Support both authentication responses and profile updates.
@@ -20,7 +25,8 @@ interface AuthState {
   user: UserInfo | null;
   loading: boolean;
   error: string;
-  setSession: (s: SessionUpdate, fallbackEmail?: string) => void;
+  // allows the login page to receive the correctly normalized user.
+  setSession: (s: SessionUpdate, fallbackEmail?: string) => UserInfo | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -39,11 +45,7 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
 }
 
 function normalizeRoles(raw: unknown): Role[] {
-  const list = Array.isArray(raw)
-    ? raw
-    : typeof raw === "string"
-      ? [raw]
-      : [];
+  const list = Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [];
 
   const valid = list.filter(
     (r): r is Role => r === "client" || r === "freelancer" || r === "admin",
@@ -67,77 +69,109 @@ function buildUserFromSession(
   s: SessionUpdate,
   fallbackEmail = "",
 ): UserInfo | null {
-  if (s.user) {
+  const token = s.accessToken ?? getAccessToken();
+
+  if (!token) return null;
+
+  const claims = decodeJwtPayload(token);
+
+  if (!claims) return null;
+
+  // JWT sub represents the profile ID, not the account ID.
+  const profileId = Number(claims.sub);
+
+  // The account ID comes from its own JWT claim.
+  const accountId = Number(
+    claims.accountId ?? claims.account_id,
+  );
+
+  const tokenRoles = normalizeRoles(
+    claims.roles ?? claims.role,
+  );
+
+  // Reject incomplete or invalid session identity.
+  if (
+    !Number.isSafeInteger(profileId) ||
+    profileId <= 0 ||
+    !Number.isSafeInteger(accountId) ||
+    accountId <= 0 ||
+    tokenRoles.length === 0
+  ) {
+    return null;
+  }
+
   const rawUser = s.user;
 
-  // Profile updates already use the frontend user format.
-  if ("id" in rawUser) {
+  // Profile updates already use the frontend UserInfo format.
+  if (rawUser && "id" in rawUser) {
+    if (
+      rawUser.id !== profileId ||
+      rawUser.account_id !== accountId
+    ) {
+      return null;
+    }
+
     return {
       ...rawUser,
-      role: normalizeRoles(rawUser.role),
+      role: tokenRoles,
     };
   }
 
-  // Authentication responses need to be converted.
-  const parsedName = splitFullName(rawUser.fullName);
+  // Check that the authentication response matches the JWT identity.
+  if (
+    (rawUser?.profileId !== undefined &&
+      rawUser.profileId !== profileId) ||
+    (rawUser?.accountId !== undefined &&
+      rawUser.accountId !== accountId)
+  ) {
+    return null;
+  }
+
+  // Normalize either roles or the older role field.
+  const roles = normalizeRoles(
+    rawUser?.roles ?? rawUser?.role ?? tokenRoles,
+  );
+
+  // The response must not introduce roles absent from the JWT.
+  if (
+    roles.length !== tokenRoles.length ||
+    roles.some((role) => !tokenRoles.includes(role))
+  ) {
+    return null;
+  }
+
+  const parsedName = splitFullName(
+    rawUser?.fullName ??
+      (typeof claims.fullName === "string"
+        ? claims.fullName
+        : undefined),
+  );
+
   const now = new Date().toISOString();
 
-  // Convert the authentication response into the frontend user format.
   return {
-    id: rawUser.profileId,
-    account_id: rawUser.accountId,
-
+    id: profileId,
+    account_id: accountId,
     first_name: parsedName.firstName,
     last_name: parsedName.lastName,
-    email: rawUser.email || fallbackEmail,
 
-    role: normalizeRoles(rawUser.roles),
-    is_verified: rawUser.emailVerified,
+    email:
+      rawUser?.email ||
+      (typeof claims.email === "string"
+        ? claims.email
+        : fallbackEmail),
 
-    // Full profile information is loaded separately.
-    profile_image_url: null,
-    bio: null,
-    professional_title: null,
-    years_of_experience: null,
-    availability_status: null,
-    created_at: now,
-    updated_at: now,
-  };
-}
-
-  const claims = s.accessToken ? decodeJwtPayload(s.accessToken) : null;
-  const email =
-    (typeof claims?.email === "string" && claims.email) || fallbackEmail;
-  if (!email && !claims) return null;
-
-  const roles = normalizeRoles(claims?.role ?? claims?.roles);
-  const parsedClaimsName = splitFullName(
-    typeof claims?.fullName === "string" ? claims.fullName : undefined,
-  );
-  const subId = Number(claims?.sub ?? claims?.id ?? 0);
-  const accountId = Number(
-    claims?.account_id ?? claims?.accountId ?? claims?.sub ?? 0,
-  );
-  const now = new Date().toISOString();
-
-  return {
-    id: subId,
-    account_id: accountId,
-    first_name:
-      (typeof claims?.first_name === "string" && claims.first_name) ||
-      parsedClaimsName.firstName,
-    last_name:
-      (typeof claims?.last_name === "string" && claims.last_name) ||
-      parsedClaimsName.lastName,
-    email,
     role: roles,
+    is_verified:
+      rawUser?.emailVerified ??
+      (claims.emailVerified === true),
+
+    // Full profile details are loaded separately.
     profile_image_url: null,
     bio: null,
     professional_title: null,
     years_of_experience: null,
     availability_status: null,
-    is_verified:
-      typeof claims?.emailVerified === "boolean" ? claims.emailVerified : false,
     created_at: now,
     updated_at: now,
   };
@@ -149,22 +183,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const s = await authApi.refresh();
-      if (s?.accessToken) {
-        setAccessToken(s.accessToken);
-      }
-      setUser(buildUserFromSession(s));
-    } catch (e) {
-      setAccessToken(null);
-      setUser(null);
-      if (getAccessToken()) setError(errorMessage(e));
-    } finally {
-      setLoading(false);
+  setLoading(true);
+  setError("");
+
+  try {
+    const session = await authApi.refresh();
+
+    const nextUser = buildUserFromSession(session);
+
+    if (!nextUser) {
+      throw new Error("Invalid session information.");
     }
-  }, []);
+
+    setUser(nextUser);
+  } catch (error) {
+    setAccessToken(null);
+    setUser(null);
+
+    // A missing session is normal when the visitor is signed out.
+    if (!isUnauthorized(error)) {
+      setError(errorMessage(error));
+    }
+  } finally {
+    setLoading(false);
+  }
+}, []);
 
   useEffect(() => {
     void refresh();
@@ -178,11 +221,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("collabspace:session-expired", expire);
   }, [refresh]);
 
-  const setSession = (s: SessionUpdate, fallbackEmail?: string) => {
-    if (s.accessToken) setAccessToken(s.accessToken);
-    setUser(buildUserFromSession(s, fallbackEmail));
-    setError("");
-  };
+ const setSession = (
+  s: SessionUpdate,
+  fallbackEmail?: string,
+): UserInfo | null => {
+  const nextUser = buildUserFromSession(s, fallbackEmail);
+
+  // Do not establish a session if identity information is invalid.
+  if (!nextUser) {
+    setAccessToken(null);
+    setUser(null);
+    setError("Invalid session information. Please sign in again.");
+    return null;
+  }
+
+  if (s.accessToken) {
+    setAccessToken(s.accessToken);
+  }
+
+  setUser(nextUser);
+  setError("");
+
+  return nextUser;
+};
 
   const logout = async () => {
     try {

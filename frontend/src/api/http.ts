@@ -1,4 +1,5 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
+import type { AuthSessionResponse } from "./auth";
 
 export const http = axios.create({
   baseURL:
@@ -10,7 +11,7 @@ export const http = axios.create({
 });
 
 let accessToken: string | null = null;
-let refreshPromise: Promise<string | null> | null = null;
+let refreshPromise: Promise<AuthSessionResponse> | null = null;
 
 export function setAccessToken(token: string | null) {
   accessToken = token;
@@ -29,27 +30,38 @@ http.interceptors.request.use((config) => {
   return config;
 });
 
-async function refreshAccessToken(): Promise<string | null> {
+// Reuse the same refresh request if another request is already running.
+export function refreshAuthSession(): Promise<AuthSessionResponse> {
   if (!refreshPromise) {
-    refreshPromise = http
-      .post("/auth/refresh")
-      .then((res) => {
-        const body = res.data as
-          | { accessToken?: string; data?: { accessToken?: string } }
-          | undefined;
-        const nextToken = body?.data?.accessToken ?? body?.accessToken ?? null;
-        setAccessToken(nextToken);
-        return nextToken;
+    refreshPromise = post<AuthSessionResponse>("/auth/refresh")
+      .then((session) => {
+        if (!session.accessToken) {
+          throw new Error("Unable to restore the session.");
+        }
+
+        setAccessToken(session.accessToken);
+        return session;
       })
-      .catch(() => {
+      .catch((error) => {
         setAccessToken(null);
-        return null;
+        throw error;
       })
       .finally(() => {
         refreshPromise = null;
       });
   }
+
   return refreshPromise;
+}
+
+// Used by the Axios interceptor when an access token expires.
+async function refreshAccessToken(): Promise<string | null> {
+  try {
+    const session = await refreshAuthSession();
+    return session.accessToken;
+  } catch {
+    return null;
+  }
 }
 
 http.interceptors.response.use(
