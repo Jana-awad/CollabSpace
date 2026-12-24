@@ -1,6 +1,13 @@
 export type Role = "client" | "freelancer" | "admin";
+// Roles that users can select during public registration.
+export type MarketplaceRole = "client" | "freelancer";
+
 export type ProjectStatus =
-  "open" | "applications_closed" | "in_progress" | "completed" | "cancelled";
+  | "open"
+  | "applications_closed"
+  | "in_progress"
+  | "completed"
+  | "cancelled";
 export type ProposalStatus = "pending" | "accepted" | "rejected" | "withdrawn";
 export type DeliverableStatus = "submitted" | "revision_requested" | "approved";
 export type Availability = "available" | "busy" | "unavailable";
@@ -16,8 +23,8 @@ export interface UserSkill {
   skill?: Skill;
 }
 export interface UserInfo {
-  id: number;
-  account_id: number;
+  id: number; // Profile ID from users_info
+  account_id: number; // Account ID from users_account
   first_name: string;
   last_name: string;
   email: string;
