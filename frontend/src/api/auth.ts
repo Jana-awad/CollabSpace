@@ -1,5 +1,5 @@
 import { post, setAccessToken } from "./http";
-import type { Role, UserInfo } from "../types";
+import type { Challenge, Role } from "../types";
 
 export interface RegisterPayload {
   fullName: string;
@@ -8,15 +8,30 @@ export interface RegisterPayload {
   role: Role;
 }
 
-export interface RegisterResponse {
-  message?: string;
-  verificationToken?: string;
-  user?: Partial<UserInfo>;
+// User information returned by the backend.
+export interface AuthSessionUser {
+  accountId: number;
+  profileId: number;
+  email: string;
+  fullName: string;
+  roles: Role[];
+  emailVerified: boolean;
 }
 
+export interface RegisterResponse {
+  message?: string;
+  user?: AuthSessionUser;
+}
+
+// Information returned after checking the password.
+export interface LoginChallenge extends Challenge {
+  requires_otp: boolean;
+}
+
+// A session is returned only after successful OTP verification.
 export interface AuthSessionResponse {
   accessToken: string;
-  user?: UserInfo;
+  user: AuthSessionUser;
 }
 
 export const authApi = {
@@ -26,14 +41,29 @@ export const authApi = {
   verifyEmail: (token: string) =>
     post<{ message?: string }>("/auth/verify-email", { token }),
 
-  login: async (email: string, password: string) => {
-    const res = await post<AuthSessionResponse>("/auth/login", {
+  // Resend the registration verification email.
+  resendVerification: (email: string) =>
+    post<{ message: string }>("/auth/resend-verification", { email }),
+
+  // Step 1: Check the password and request a login OTP.
+  login: (email: string, password: string) =>
+    post<LoginChallenge>("/auth/login", {
       email,
       password,
-    });
-    if (res?.accessToken) setAccessToken(res.accessToken);
-    return res;
-  },
+    }),
+
+  // Step 2: Verify the OTP and receive an authenticated session.
+  verifyLoginOtp: (challengeId: string, code: string) =>
+    post<AuthSessionResponse>("/auth/login/verify", {
+      challenge_id: challengeId,
+      code,
+    }),
+
+  // Request another OTP for the current login challenge.
+  resendLoginOtp: (challengeId: string) =>
+    post<LoginChallenge>("/auth/login/resend", {
+      challenge_id: challengeId,
+    }),
 
   refresh: async () => {
     const res = await post<AuthSessionResponse>("/auth/refresh");
