@@ -46,6 +46,7 @@ export interface AuthSessionResult {
   refreshExpiresAt: Date;
   user: {
     accountId: number;
+    profileId: number;
     email: string;
     fullName: string;
     roles: string[];
@@ -70,11 +71,12 @@ export class AuthService {
       type: argon2.argon2id,
     });
 
+    // Create one account with all selected marketplace roles.
     const account = await this.repo.createUserWithAccount({
       email: input.email,
       fullName: input.fullName,
       passwordHash,
-      role: input.role,
+      roles: input.roles,
     });
 
     const verificationToken = await this.issueVerificationToken(
@@ -86,6 +88,7 @@ export class AuthService {
 
     return {
       accountId: account.accountId,
+      profileId: account.profileId,
       email: account.email,
       fullName: account.fullName,
       roles: account.roles,
@@ -254,12 +257,15 @@ export class AuthService {
 
   async getCurrentUser(profileId: number) {
     const account = await this.repo.findAccountByProfileId(profileId);
+
     if (!account || !account.isActive) {
       throw new AppError(404, "USER_NOT_FOUND", "Account not found.");
     }
 
+    // Return both IDs and the roles stored in users_account.
     return {
       accountId: account.accountId,
+      profileId: account.profileId,
       email: account.email,
       fullName: account.fullName,
       roles: account.roles,
@@ -360,6 +366,7 @@ export class AuthService {
       refreshExpiresAt,
       user: {
         accountId: account.accountId,
+        profileId: account.profileId,
         email: account.email,
         fullName: account.fullName,
         roles: account.roles,

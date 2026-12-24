@@ -16,7 +16,6 @@ import { rateLimit } from "express-rate-limit";
 
 export const authRoutes = Router();
 
-
 // Limit repeated authentication requests from the same IP.
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -31,13 +30,14 @@ const authLimiter = rateLimit({
   },
 });
 
-
 /**
  * @openapi
  * /api/auth/register:
  *   post:
  *     tags: [Auth]
- *     summary: Register a new user account
+ *     summary: Register a client, freelancer, or dual-role account
+ *     description: Accepts roles as an array or the legacy single role field.
+ *       Public registration as an admin is not allowed.
  *     requestBody:
  *       required: true
  *       content:
@@ -46,7 +46,7 @@ const authLimiter = rateLimit({
  *             email: "client@example.com"
  *             password: "Password123!"
  *             fullName: "Nadia Haddad"
- *             role: "client"
+ *             roles: ["client", "freelancer"]
  *     responses:
  *       201:
  *         description: Account created successfully
@@ -97,17 +97,9 @@ authRoutes.post("/register", authLimiter, register);
 authRoutes.post("/login", authLimiter, login);
 
 // Two-step login endpoints.
-authRoutes.post(
-  "/login/verify",
-  authLimiter,
-  verifyLoginOtp,
-);
+authRoutes.post("/login/verify", authLimiter, verifyLoginOtp);
 
-authRoutes.post(
-  "/login/resend",
-  authLimiter,
-  resendLoginOtp,
-);
+authRoutes.post("/login/resend", authLimiter, resendLoginOtp);
 
 /**
  * @openapi
@@ -185,11 +177,7 @@ authRoutes.post("/verify-email", authLimiter, verifyEmail);
  *             schema:
  *               $ref: "#/components/schemas/ErrorResponse"
  */
-authRoutes.post(
-  "/resend-verification",
-  authLimiter,
-  resendVerification,
-);
+authRoutes.post("/resend-verification", authLimiter, resendVerification);
 
 /**
  * @openapi
