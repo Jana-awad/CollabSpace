@@ -96,7 +96,7 @@ export class AuthRepository {
     email: string;
     fullName: string;
     passwordHash: string;
-    role: "freelancer" | "client";
+    roles: ("freelancer" | "client")[];
   }): Promise<UserAccountRecord> {
     const client: PoolClient = await this.pool.connect();
     const { firstName, lastName } = splitFullName(params.fullName);
@@ -116,7 +116,8 @@ export class AuthRepository {
         VALUES ($1, $2, $3, $4::text[])
         RETURNING id, full_name, email, password_hash, role
         `,
-        [params.fullName, params.email, params.passwordHash, [params.role]],
+        // Store the selected roles directly as a PostgreSQL array.
+        [params.fullName, params.email, params.passwordHash, params.roles],
       );
 
       const account = accountResult.rows[0];

@@ -61,14 +61,14 @@ export async function register(
     res.status(201).json({
       user: {
         accountId: created.accountId,
+        profileId: created.profileId,
         email: created.email,
         fullName: created.fullName,
         roles: created.roles,
         emailVerified: created.emailVerified,
       },
-      
-      message: "Please check your email to verify your account.",
 
+      message: "Please check your email to verify your account.",
     });
   } catch (err) {
     next(err);
@@ -90,8 +90,6 @@ export async function login(
     next(error);
   }
 }
-
-
 
 // Verify the login OTP and create the authenticated session.
 export async function verifyLoginOtp(
@@ -126,7 +124,6 @@ export async function resendLoginOtp(
     next(error);
   }
 }
-
 
 export async function me(
   req: Request,

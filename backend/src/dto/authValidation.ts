@@ -23,13 +23,40 @@ const fullNameSchema = z
 
 const tokenSchema = z.string().trim().min(1, "Token is required.");
 
-// Auth request schemas
-export const registerSchema = z.object({
-  email: emailSchema,
-  password: passwordSchema,
-  fullName: fullNameSchema,
-  role: authRoleSchema.default("freelancer"),
-});
+export const registerSchema = z
+  .object({
+    email: emailSchema,
+    password: passwordSchema,
+    fullName: fullNameSchema,
+
+    // Support the existing single-role registration.
+    role: authRoleSchema.optional(),
+
+    // Allow one or both marketplace roles.
+    roles: z
+      .array(authRoleSchema)
+      .min(1, "Select at least one role.")
+      .max(2, "You can select at most two roles.")
+      .refine(
+        (roles) => new Set(roles).size === roles.length,
+        "Duplicate roles are not allowed.",
+      )
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (data) => !(data.role && data.roles),
+    "Provide either role or roles, not both.",
+  )
+  .transform(({ role, roles, ...data }) => {
+    // Convert the selected roles into one consistent array.
+    const selectedRoles = roles ?? [role ?? "freelancer"];
+
+    return {
+      ...data,
+      roles: selectedRoles.sort(),
+    };
+  });
 
 export const loginSchema = z.object({
   email: emailSchema,
