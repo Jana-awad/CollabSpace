@@ -265,3 +265,99 @@ export async function withdrawProposal(
 
   return updatedProposal.rows[0];
 }
+
+// ==========================================
+// CS-98: Retrieve project applicants
+// ==========================================
+
+export async function getProjectApplicants(
+  projectId: number,
+  clientId: number,
+) {
+  // Validate project ID
+  if (
+    !Number.isSafeInteger(projectId) ||
+    projectId <= 0 ||
+    projectId > 2147483647
+  ) {
+    throw new ProposalServiceError("Invalid project ID.", 400);
+  }
+
+  // Check if the project exists
+  const projectResult = await db.query(
+    `SELECT id, client_id
+     FROM projects
+     WHERE id = $1`,
+    [projectId],
+  );
+
+  if (projectResult.rows.length === 0) {
+    throw new ProposalServiceError("Project not found.", 404);
+  }
+
+  const project = projectResult.rows[0];
+
+  // Check project ownership
+  if (project.client_id !== clientId) {
+    throw new ProposalServiceError("You do not own this project.", 403);
+  }
+
+  // Retrieve proposals with freelancer profiles and skills
+  const result = await db.query(
+    `SELECT
+        p.id,
+        p.project_id,
+        p.freelancer_id,
+        p.cover_letter,
+        p.proposed_price,
+        p.estimated_duration_days,
+        p.status,
+        p.submitted_at,
+        p.updated_at,
+
+        json_build_object(
+          'id', u.id,
+          'first_name', u.first_name,
+          'last_name', u.last_name,
+          'profile_image_url', u.profile_image_url,
+          'professional_title', u.professional_title,
+          'bio', u.bio,
+          'years_of_experience', u.years_of_experience,
+          'availability_status', u.availability_status,
+          'is_verified', u.is_verified,
+
+          'skills', COALESCE(
+            (
+              SELECT json_agg( 
+                json_build_object(
+                  'user_id', us.user_id,
+                  'skill_id', us.skill_id,
+                  'proficiency_level', us.proficiency_level,
+                  'skill', json_build_object(
+                    'id', s.id,
+                    'name', s.name
+                  )
+                )
+                ORDER BY s.name
+              )
+              FROM user_skills us
+              JOIN skills s ON us.skill_id = s.id
+              WHERE us.user_id = u.id
+            ),
+            '[]'::json
+          )
+        ) AS freelancer
+
+     FROM proposals p
+     JOIN users_info u ON p.freelancer_id = u.id
+     JOIN projects pr ON p.project_id = pr.id
+
+     WHERE p.project_id = $1
+       AND pr.client_id = $2
+
+     ORDER BY p.submitted_at DESC`,
+    [projectId, clientId],
+  );
+
+  return result.rows;
+}

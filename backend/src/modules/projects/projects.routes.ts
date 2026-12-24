@@ -9,54 +9,41 @@ import {
   updateProject,
 } from "./projects.controller.js";
 
-import {
-  requireAuth,
-  requireRoles,
-} from "../../middlewares/authMiddleware.js";
+import { listProjectApplicants } from "../proposals/proposals.controller.js";
+
+import { requireAuth, requireRoles } from "../../middlewares/authMiddleware.js";
 
 const projectRouter = Router();
 
 // List all projects
-projectRouter.get(
-  "/",
-  requireAuth,
-  requireRoles("freelancer"),
-  listProjects
-);
+projectRouter.get("/", requireAuth, requireRoles("freelancer"), listProjects);
 
 // List the client's own projects
+projectRouter.get("/mine", requireAuth, requireRoles("client"), listMyProjects);
+
+// CS-98: Retrieve project applicants
 projectRouter.get(
-  "/mine",
+  "/:id/proposals",
   requireAuth,
   requireRoles("client"),
-  listMyProjects
+  listProjectApplicants,
 );
 
 // Get a specific project
 projectRouter.get("/:id", getProject);
 
 // Create a project
-projectRouter.post(
-  "/",
-  requireAuth,
-  requireRoles("client"),
-  createProject
-);
+projectRouter.post("/", requireAuth, requireRoles("client"), createProject);
 
 // Update a project
-projectRouter.patch(
-  "/:id",
-  requireAuth,
-  requireRoles("client"),
-  updateProject
-);
+projectRouter.patch("/:id", requireAuth, requireRoles("client"), updateProject);
 
 // Delete a project
 projectRouter.delete(
   "/:id",
   requireAuth,
   requireRoles("client"),
-  deleteProject
+  deleteProject,
 );
 
 export default projectRouter;
