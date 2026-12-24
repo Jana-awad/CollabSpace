@@ -9,7 +9,14 @@ node_modules/
 # Build outputs
 dist/
 build/
-/backend/uploads/
+
+
+# Ignore user-uploaded files
+backend/uploads/*
+
+# Keep demonstration images
+!backend/uploads/demo/
+!backend/uploads/demo/**
 # Logs
 *.log
 
