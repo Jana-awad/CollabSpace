@@ -18,3 +18,9 @@ export const adminProjectIdSchema = z.coerce.number().int().positive();
 export const adminProjectStatusSchema = z.object({
   status: z.literal("cancelled"),
 });
+// VALIDATE SKILL ID
+export const adminSkillIdSchema = z.coerce
+  .number()
+  .int()
+  .positive()
+  .max(2147483647);

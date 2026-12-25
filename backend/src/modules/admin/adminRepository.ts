@@ -180,3 +180,92 @@ export async function cancelAdminProject(projectId: number) {
     client.release();
   }
 }
+// DELETE AN UNUSED SKILL
+export async function deleteAdminSkill(skillId: number) {
+  const client = await db.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // Find and lock the skill
+    const skill = await client.query(
+      `SELECT id FROM skills
+       WHERE id = $1
+       FOR UPDATE`,
+      [skillId],
+    );
+
+    if (skill.rows.length === 0) {
+      throw new AppError(404, "SKILL_NOT_FOUND", "Skill not found.");
+    }
+
+    // Check freelancer skills
+    const userSkills = await client.query(
+      `SELECT skill_id FROM user_skills
+       WHERE skill_id = $1
+       LIMIT 1`,
+      [skillId],
+    );
+
+    // Check project skills
+    const projectSkills = await client.query(
+      `SELECT skill_id FROM project_skills
+       WHERE skill_id = $1
+       LIMIT 1`,
+      [skillId],
+    );
+
+    // Prevent deleting a skill that is in use
+    if (userSkills.rows.length > 0 || projectSkills.rows.length > 0) {
+      throw new AppError(
+        409,
+        "SKILL_IN_USE",
+        "Cannot delete a skill used by freelancers or projects.",
+      );
+    }
+
+    // Delete the skill
+    await client.query(`DELETE FROM skills WHERE id = $1`, [skillId]);
+
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+// RENAME SKILL
+export async function renameAdminSkill(skillId: number, name: string) {
+  try {
+    const result = await db.query(
+      `UPDATE skills
+       SET name = $1
+       WHERE id = $2
+       RETURNING id, name`,
+      [name.trim(), skillId],
+    );
+
+    if (result.rows.length === 0) {
+      throw new AppError(404, "SKILL_NOT_FOUND", "Skill not found.");
+    }
+
+    return result.rows[0];
+  } catch (error) {
+    // Prevent duplicate skill names
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "23505"
+    ) {
+      throw new AppError(
+        409,
+        "DUPLICATE_SKILL",
+        "A skill with this name already exists.",
+      );
+    }
+
+    throw error;
+  }
+}

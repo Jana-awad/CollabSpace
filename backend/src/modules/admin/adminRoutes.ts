@@ -5,6 +5,10 @@ import {
   getUsersController,
   getProjectsController,
   cancelProjectController,
+  getSkillsController,
+  addSkillController,
+  renameSkillController,
+  deleteSkillController,
 } from "./adminController.js";
 import { requireAuth, requireRoles } from "../../middlewares/authMiddleware.js";
 
@@ -31,4 +35,26 @@ router.patch(
   requireRoles("admin"),
   cancelProjectController,
 );
+// GET ALL SKILLS
+router.get("/skills", requireAuth, requireRoles("admin"), getSkillsController);
+
+// CREATE OR REUSE SKILL
+router.post("/skills", requireAuth, requireRoles("admin"), addSkillController);
+
+// RENAME SKILL
+router.patch(
+  "/skills/:id",
+  requireAuth,
+  requireRoles("admin"),
+  renameSkillController,
+);
+
+// DELETE SKILL
+router.delete(
+  "/skills/:id",
+  requireAuth,
+  requireRoles("admin"),
+  deleteSkillController,
+);
+
 export default router;
