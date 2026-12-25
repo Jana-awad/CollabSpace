@@ -7,6 +7,11 @@ import {
 
 import { requireAuth, requireRoles } from "../../middlewares/authMiddleware.js";
 
+import {
+  generateProjectRecommendationsController,
+  getProjectRecommendationsController,
+} from "./projectRecommendationController.js";
+
 const router = Router();
 
 // GENERATE AI MATCHES
@@ -24,5 +29,23 @@ router.get(
   requireRoles("client"),
   getMatchesController,
 );
+
+
+// CS-101: Generate and save AI project recommendations.
+router.post(
+  "/matches/projects",
+  requireAuth,
+  requireRoles("freelancer"),
+  generateProjectRecommendationsController,
+);
+
+// CS-101: Retrieve saved AI project recommendations.
+router.get(
+  "/matches/projects",
+  requireAuth,
+  requireRoles("freelancer"),
+  getProjectRecommendationsController,
+);
+
 
 export default router;
