@@ -27,7 +27,7 @@ export async function requestOpenRouter(prompt: string): Promise<unknown> {
       temperature: 0.2,
     }),
 
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(90000),
   });
 
   if (!response.ok) {

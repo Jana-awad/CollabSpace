@@ -15,6 +15,7 @@ import talentRoutes from "./modules/talent/talentRoutes.js";
 import uploadRoutes from "./modules/uploads/uploadRoutes.js";
 import matchingRoutes from "./modules/ai_matches/matchingRoutes.js";
 import { UPLOAD_DIRECTORY } from "./modules/uploads/uploadService.js";
+import adminRoutes from "./modules/admin/adminRoutes.js";
 const app = express();
 
 // Allowed origins
@@ -65,6 +66,7 @@ app.use("/api", portfolioRoutes);
 app.use("/api", skillRoutes);
 app.use("/api", talentRoutes);
 app.use("/api/uploads", uploadRoutes);
+app.use("/api/admin", adminRoutes);
 app.use(
   "/uploads",
   express.static(UPLOAD_DIRECTORY, {

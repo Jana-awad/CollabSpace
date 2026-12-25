@@ -180,7 +180,11 @@ export async function generateApplicantMatches(
 
   try {
     aiResponse = await generateAIJson(prompt);
-  } catch {
+  } catch (error) {
+    console.error(
+      "AI matching generation failed:",
+      error instanceof Error ? error.message : error,
+    );
     throw new AppError(
       503,
       "AI_UNAVAILABLE",

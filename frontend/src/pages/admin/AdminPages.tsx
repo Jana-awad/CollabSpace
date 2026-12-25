@@ -2,7 +2,6 @@ import { Users, FolderKanban, Layers } from "lucide-react";
 import { useDeadlines } from "../../hooks/useDeadlines";
 import { useState, type FormEvent } from "react";
 import { adminApi } from "../../api/admin";
-import { profileApi } from "../../api/profiles";
 import { useQuery } from "../../hooks/useQuery";
 import { useAction } from "../../hooks/useAction";
 import {
@@ -256,10 +255,18 @@ export function AdminProjects() {
                     </div>
                     <p>{p.description}</p>
                     <p>
+                      <strong>Project owner: </strong>
+                      {p.client_first_name} {p.client_last_name}
+                    </p>
+                    <p>
+                      <strong>Category: </strong>
+                      {p.category}
+                    </p>
+                    <p>
                       {money(p.budget, p.currency)} · Application deadline{" "}
                       {dateTime(p.application_deadline)}
                     </p>
-                    {!["cancelled", "completed"].includes(p.status) && (
+                    {["open", "applications_closed"].includes(p.status) && (
                       <Button
                         variant="danger"
                         disabled={a.busy}
@@ -297,51 +304,86 @@ export function AdminProjects() {
   );
 }
 export function AdminSkills() {
-  const q = useQuery("admin-skills", () => profileApi.skills()),
-    a = useAction(),
-    [name, setName] = useState(""),
-    [editing, setEditing] = useState<number | null>(null);
+  const q = useQuery("admin-skills", (s) => adminApi.skills(s));
+
+  const a = useAction();
+
+  const [name, setName] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+
+  // CREATE OR EDIT SKILL
   async function submit(e: FormEvent) {
     e.preventDefault();
+
     if (!name.trim()) {
       a.setError("Enter a skill name.");
       return;
     }
+
     const result = await a.run(() =>
-      editing
+      editing !== null
         ? adminApi.editSkill(editing, name.trim())
         : adminApi.addSkill(name.trim()),
     );
+
     if (result) {
       setName("");
       setEditing(null);
       q.refresh();
     }
   }
+
+  // DELETE SKILL
+  async function deleteSkill(id: number) {
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this skill?",
+    );
+
+    if (!confirmed) return;
+
+    await a.run(async () => {
+      await adminApi.deleteSkill(id);
+
+      if (editing === id) {
+        setEditing(null);
+        setName("");
+      }
+
+      q.refresh();
+    }, "Skill deleted successfully.");
+  }
+
   return (
     <>
       <Heading
         title="Skill catalog"
-        description="Add and edit shared skills used in profiles and projects."
+        description="Manage shared skills used in freelancer profiles and projects."
       />
+
       <form className="project form" onSubmit={submit}>
         <label>
-          {editing ? "Edit skill" : "New skill"}
+          {editing !== null ? "Edit skill" : "New skill"}
+
           <input
             required
             maxLength={100}
             value={name}
+            disabled={a.busy}
             onChange={(e) => setName(e.target.value)}
           />
         </label>
-        <Notice error={a.error} />
+
+        <Notice error={a.error} success={a.success} />
+
         <div className="actions">
           <Submit busy={a.busy}>
-            {editing ? "Save changes" : "Add skill"}
+            {editing !== null ? "Save changes" : "Add skill"}
           </Submit>
-          {editing && (
+
+          {editing !== null && (
             <Button
               variant="outline"
+              disabled={a.busy}
               onClick={() => {
                 setEditing(null);
                 setName("");
@@ -352,22 +394,35 @@ export function AdminSkills() {
           )}
         </div>
       </form>
+
       <QueryView query={q}>
         {(rows) =>
           rows.length ? (
-            <div className="project catalog">
-              {rows.map((s) => (
-                <div className="spread" key={s.id}>
-                  <strong>{s.name}</strong>
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setEditing(s.id);
-                      setName(s.name);
-                    }}
-                  >
-                    Edit
-                  </Button>
+            <div className="project">
+              {rows.map((skill) => (
+                <div className="spread" key={skill.id}>
+                  <strong>{skill.name}</strong>
+
+                  <div className="actions">
+                    <Button
+                      variant="outline"
+                      disabled={a.busy}
+                      onClick={() => {
+                        setEditing(skill.id);
+                        setName(skill.name);
+                      }}
+                    >
+                      Edit
+                    </Button>
+
+                    <Button
+                      variant="danger"
+                      disabled={a.busy}
+                      onClick={() => void deleteSkill(skill.id)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
