@@ -6,6 +6,9 @@ import { AuthProvider } from "./context/AuthContext";
 import AppRoutes from "./routes/AppRoutes";
 import "./styles/orbit.css";
 import "./styles/app.css";
+import "./styles/workspace.css";
+import "./styles/landing.css";
+import "./styles/market.css";
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <BrowserRouter>

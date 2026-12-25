@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useDeadlines } from "../../hooks/useDeadlines";
+import { PortfolioPeek } from "../../components/common/Artwork";
+import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { projectsApi, proposalsApi, matchesApi } from "../../api/projects";
 import { chatApi } from "../../api/collaboration";
@@ -30,11 +32,16 @@ function ApplicantComparison({
   if (applicants.length < 2) return null;
 
   return (
-    <div className="project">
-      <h2>Compare Applicants</h2>
+    <details className="project comparison">
+      <summary>Compare {applicants.length} applicants</summary>
       <p>Compare proposals before making a hiring decision.</p>
 
-      <div style={{ overflowX: "auto" }}>
+      <div
+        className="table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-label="Applicant comparison"
+      >
         <table style={{ width: "100%", textAlign: "left" }}>
           <thead>
             <tr>
@@ -51,7 +58,12 @@ function ApplicantComparison({
           <tbody>
             {applicants.map((item) => (
               <tr key={item.id}>
-                <td>{fullName(item.freelancer)}</td>
+                <td>
+                  <div className="person">
+                    <Avatar user={item.freelancer} />
+                    {fullName(item.freelancer)}
+                  </div>
+                </td>
 
                 <td>{money(item.proposed_price, currency)}</td>
 
@@ -75,17 +87,13 @@ function ApplicantComparison({
           </tbody>
         </table>
       </div>
-    </div>
+    </details>
   );
 }
 function ApplicantList({ project: p }: { project: Project }) {
   const nav = useNavigate(),
-    a = useAction(),
-    [, tick] = useState(0);
-  useEffect(() => {
-    let t = setInterval(() => tick((x) => x + 1), 1000);
-    return () => clearInterval(t);
-  }, []);
+    a = useAction();
+  useDeadlines([p]);
   const closed = effectiveStatus(p) === "applications_closed";
   const q = useQuery("applicants-" + p.id, (s) => proposalsApi.list(p.id, s));
   const ai = useQuery(
@@ -94,6 +102,7 @@ function ApplicantList({ project: p }: { project: Project }) {
     closed && !!q.data?.some((x) => x.status === "pending"),
   );
   const [rank, setRank] = useState(false);
+  const generation = useAction();
   const scores = new Map(
     (ai.data || [])
       .filter((x) => x.match_type === "freelancer_match")
@@ -134,7 +143,7 @@ function ApplicantList({ project: p }: { project: Project }) {
           </LinkButton>
         }
       />
-      <div className="project">
+      <div className="project hiring-panel">
         <div className="spread">
           <Badge status={effectiveStatus(p)} />
           <Countdown deadline={p.application_deadline} status={p.status} />
@@ -164,6 +173,27 @@ function ApplicantList({ project: p }: { project: Project }) {
         {closed && ai.loading && (
           <p role="status">Loading AI recommendations…</p>
         )}
+        {closed &&
+          ai.data?.length === 0 &&
+          q.data?.some((item) => item.status === "pending") && (
+            <div className="actions">
+              <Button
+                disabled={generation.busy || a.busy}
+                onClick={() =>
+                  void generation.run(async () => {
+                    await matchesApi.generateFreelancers(p.id);
+                    setRank(true);
+                    ai.refresh();
+                  })
+                }
+              >
+                {generation.busy
+                  ? "Analyzing proposals..."
+                  : "Generate AI matches"}
+              </Button>
+              <Notice error={generation.error} />
+            </div>
+          )}
         {closed && ai.data && ai.data.length > 0 && (
           <label className="check">
             <input
@@ -205,6 +235,12 @@ function ApplicantList({ project: p }: { project: Project }) {
                                 {item.freelancer?.professional_title ||
                                   "Freelancer"}
                               </p>
+                              {item.freelancer?.years_of_experience != null && (
+                                <small>
+                                  {item.freelancer.years_of_experience} years of
+                                  experience
+                                </small>
+                              )}
                             </div>
                           </div>
                           <Badge status={item.status} />
@@ -233,12 +269,15 @@ function ApplicantList({ project: p }: { project: Project }) {
                           <div className="match-row">
                             <ScoreRing score={match.match_score} />
                             <div>
-                              {rank && <strong>Rank {index + 1}</strong>}
+                              <strong>
+                                {rank ? "AI match #" + (index + 1) : "AI match"}
+                              </strong>
                               <p>{match.explanation}</p>
                               <small>AI suggestion · not a guarantee</small>
                             </div>
                           </div>
                         )}
+                        <PortfolioPeek id={item.freelancer_id} />
                         <div className="actions">
                           <LinkButton
                             to={`/client/talent/${item.freelancer_id}`}

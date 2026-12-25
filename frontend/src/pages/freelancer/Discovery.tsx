@@ -1,4 +1,6 @@
+import { useDeadlines } from "../../hooks/useDeadlines";
 import { useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Search } from "lucide-react";
 import { projectsApi, matchesApi } from "../../api/projects";
 import { profileApi } from "../../api/profiles";
@@ -16,9 +18,10 @@ import { ProjectCard } from "../../components/common/ProjectCard";
 import { applicationsOpen } from "../../utils/format";
 import { useAuth } from "../../context/AuthContext";
 export function Discovery() {
+  const [params, setParams] = useSearchParams();
   const [draft, setDraft] = useState({
       search: "",
-      category: "",
+      category: params.get("category")?.slice(0, 100) ?? "",
       skill_id: "",
       min_budget: "",
       max_budget: "",
@@ -48,6 +51,7 @@ export function Discovery() {
     true, // Enables the API request.
     30000, // Automatically refreshes the project list every 30 seconds.
   );
+  useDeadlines(q.data?.items);
   const skills = useQuery("skills", () => profileApi.skills());
   function search(e: FormEvent) {
     e.preventDefault();
@@ -89,7 +93,7 @@ export function Discovery() {
         title="Discover projects"
         description="Explore projects that are still accepting applications."
       />
-      <form className="project" onSubmit={search}>
+      <form className="project search-panel" onSubmit={search}>
         <div className="form-grid">
           <label>
             Search projects
@@ -159,7 +163,7 @@ export function Discovery() {
         )}
         {skills.loading && <p role="status">Loading skills...</p>}
         <div className="actions">
-          <Button type="submit">
+          <Button type="submit" disabled={q.loading}>
             <Search size={16} /> Search
           </Button>
           <Button
@@ -172,6 +176,7 @@ export function Discovery() {
                 min_budget: "",
                 max_budget: "",
               };
+              setParams({}, { replace: true });
               setDraft(clear);
               setFilters(clear);
               setPage(1);
@@ -214,11 +219,12 @@ export function Discovery() {
 export function Matches() {
   const { user } = useAuth();
   const q = useQuery("project-matches", (s) => matchesApi.projects(s));
+  useDeadlines(q.data?.map((m) => m.project));
   return (
     <>
       <Heading
-        title="Your match universe"
-        description="AI recommendations are suggestions, not a guarantee of work."
+        title="AI project matches"
+        description="Compare the reasoning and project requirements before you apply. A match does not guarantee work."
         action={
           <LinkButton to="/freelancer/discover" outline>
             All projects

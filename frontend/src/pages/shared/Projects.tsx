@@ -1,5 +1,7 @@
-import { useParams, useNavigate } from "react-router-dom";
-import { useState, useEffect, type FormEvent } from "react";
+import { StatusFilter } from "../../components/common/StatusFilter";
+import { useDeadlines } from "../../hooks/useDeadlines";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { useState, type FormEvent } from "react";
 import { Plus, Clock, MessageCircle } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useQuery } from "../../hooks/useQuery";
@@ -8,6 +10,7 @@ import { projectsApi, proposalsApi } from "../../api/projects";
 import { profileApi } from "../../api/profiles";
 import { chatApi } from "../../api/collaboration";
 import {
+  Avatar,
   Heading,
   Button,
   LinkButton,
@@ -27,23 +30,26 @@ import {
   dateTime,
   fullName,
   toLocalDate,
-  label,
 } from "../../utils/format";
 import type { Project, ProjectInput, Skill } from "../../types";
 export function MyProjects() {
   const { role } = useParams();
   const active = role === "client" ? "client" : "freelancer";
   const q = useQuery("mine-" + active, (s) => projectsApi.mine(active, s));
-  const [status, setStatus] = useState("all");
-  const [, setTick] = useState(0);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTick((previous) => previous + 1);
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, []);
+  const [params, setParams] = useSearchParams();
+  const statuses = [
+    "open",
+    "applications_closed",
+    "in_progress",
+    "completed",
+    "cancelled",
+  ];
+  const requested = params.get("status") || "all";
+  const status = statuses.includes(requested) ? requested : "all";
+  function setStatus(value: string) {
+    setParams(value === "all" ? {} : { status: value }, { replace: true });
+  }
+  useDeadlines(q.data ?? []);
   return (
     <>
       <Heading
@@ -57,25 +63,12 @@ export function MyProjects() {
           ) : undefined
         }
       />
-      <div className="filters">
-        <label>
-          Status
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            {[
-              "all",
-              "open",
-              "applications_closed",
-              "in_progress",
-              "completed",
-              "cancelled",
-            ].map((s) => (
-              <option key={s} value={s}>
-                {label(s)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <StatusFilter
+        options={statuses}
+        values={q.data?.map((p) => effectiveStatus(p))}
+        selected={status}
+        onChange={setStatus}
+      />
       <QueryView query={q}>
         {(items) => {
           const rows = items.filter(
@@ -121,8 +114,43 @@ function ProjectForm({
         : "",
       skill_ids: existing?.skills.map((s) => s.id) || [],
     });
+  const [catalog, setCatalog] = useState(skills);
+  const [skillName, setSkillName] = useState("");
+  const skillAction = useAction();
+  const [added, setAdded] = useState<Skill | null>(null);
+
+  async function addSkill() {
+    const name = skillName.trim();
+    if (!name || skillAction.busy || a.busy) return;
+    await skillAction.run(async () => {
+      const skill =
+        catalog.find((s) => s.name.toLowerCase() === name.toLowerCase()) ??
+        (await profileApi.createSkill(name));
+      setCatalog((current) =>
+        current.some((s) => s.id === skill.id) ? current : [skill, ...current],
+      );
+      setForm((current) =>
+        current.skill_ids.includes(skill.id)
+          ? current
+          : {
+              ...current,
+              skill_ids: [...current.skill_ids, skill.id],
+            },
+      );
+      setAdded(skill);
+      setSkillName("");
+    });
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (skillAction.busy) return;
+    if (existing && !applicationsOpen(existing)) {
+      a.setError(
+        "Applications have closed. This project can no longer be edited.",
+      );
+      return;
+    }
     if (
       !form.title.trim() ||
       !form.description.trim() ||
@@ -159,7 +187,8 @@ function ProjectForm({
     if (saved) nav(`/client/projects/${saved.id}`);
   }
   return (
-    <form className="project form" onSubmit={submit}>
+    <form className="project form brief-form" onSubmit={submit}>
+      <h2>Project brief</h2>
       <label>
         Project title
         <input
@@ -187,6 +216,7 @@ function ProjectForm({
           onChange={(e) => setForm({ ...form, description: e.target.value })}
         />
       </label>
+      <h2>Budget and schedule</h2>
       <div className="form-grid">
         <label>
           Budget
@@ -233,9 +263,48 @@ function ProjectForm({
         </label>
       </div>
       <fieldset>
-        <legend>Required skills</legend>
+        <legend>Required skills ({form.skill_ids.length} selected)</legend>
+        <div className="add-project-skill">
+          <label>
+            Add a skill
+            <input
+              type="text"
+              placeholder="Enter a skill name"
+              maxLength={100}
+              disabled={skillAction.busy || a.busy}
+              value={skillName}
+              onChange={(e) => {
+                setSkillName(e.target.value);
+                setAdded(null);
+                skillAction.setError("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void addSkill();
+                }
+              }}
+            />
+          </label>
+          <Button
+            variant="outline"
+            disabled={!skillName.trim() || skillAction.busy || a.busy}
+            onClick={() => void addSkill()}
+          >
+            <Plus size={18} />
+            {skillAction.busy ? "Adding..." : "Add skill"}
+          </Button>
+        </div>
+        <Notice
+          error={skillAction.error}
+          success={
+            added && form.skill_ids.includes(added.id)
+              ? added.name + " selected."
+              : null
+          }
+        />
         <div className="skill-list">
-          {skills.map((s) => (
+          {catalog.map((s) => (
             <label className="check" key={s.id}>
               <input
                 type="checkbox"
@@ -253,10 +322,10 @@ function ProjectForm({
             </label>
           ))}
         </div>
-        {!skills.length && <p>No skills available in the catalog yet.</p>}
+        {!catalog.length && <p>Add the first skill using the field above.</p>}
       </fieldset>
       <Notice error={a.error} />
-      <Submit busy={a.busy}>
+      <Submit busy={a.busy || skillAction.busy}>
         {existing ? "Save changes" : "Publish project"}
       </Submit>
     </form>
@@ -321,14 +390,31 @@ export function ProjectDetails() {
     isFreelancer,
   );
 
-  const [, tick] = useState(0);
-  useEffect(() => {
-    let t = setInterval(() => tick((x) => x + 1), 1000);
-    return () => clearInterval(t);
-  }, []);
+  const applicants = useQuery(
+    "hired-" + id,
+    (s) => proposalsApi.list(Number(id), s),
+    role === "client" &&
+      p.data?.client_id === user?.id &&
+      !!p.data &&
+      ["in_progress", "completed"].includes(p.data.status) &&
+      !p.data.accepted_proposal,
+  );
+  useDeadlines([p.data ?? undefined]);
   return (
     <QueryView query={p}>
-      {(item) => {
+      {(project) => {
+        const mine = myProposals.data?.find(
+          (row) => row.project_id === project.id,
+        );
+        const item = {
+          ...project,
+          my_proposal: project.my_proposal ?? mine,
+          accepted_proposal:
+            project.accepted_proposal ??
+            (mine?.status === "accepted"
+              ? mine
+              : applicants.data?.find((row) => row.status === "accepted")),
+        };
         const own = item.client_id === user?.id && role === "client",
           hired =
             item.accepted_proposal?.freelancer_id === user?.id &&
@@ -410,7 +496,7 @@ export function ProjectDetails() {
         return (
           <>
             <Heading title={item.title} description={item.category} />
-            <div className="project">
+            <div className="project details">
               <div className="spread">
                 <Badge status={effectiveStatus(item)} />
                 <Countdown
@@ -422,7 +508,12 @@ export function ProjectDetails() {
                 <strong className="price large">
                   {money(item.budget, item.currency)}
                 </strong>
-                <span>Client: {fullName(item.client)}</span>
+                {item.client && (
+                  <span className="person">
+                    <Avatar user={item.client} />
+                    {fullName(item.client)}
+                  </span>
+                )}
               </div>
               <p className="preserve">{item.description}</p>
               <Tags skills={item.skills || []} />
@@ -436,6 +527,14 @@ export function ProjectDetails() {
                   <p>{dateTime(item.delivery_deadline)}</p>
                 </div>
               </div>
+              {applicants.error && (
+                <div className="spread">
+                  <Notice error={applicants.error} />
+                  <Button variant="outline" onClick={applicants.refresh}>
+                    Retry hiring details
+                  </Button>
+                </div>
+              )}
               <Notice error={a.error} success={a.success} />
               <div className="actions">
                 {own && open && (
@@ -537,12 +636,7 @@ export function Apply() {
   const [price, setPrice] = useState("");
   const [days, setDays] = useState("");
 
-  const [, tick] = useState(0);
-
-  useEffect(() => {
-    const t = setInterval(() => tick((x) => x + 1), 1000);
-    return () => clearInterval(t);
-  }, []);
+  useDeadlines([p.data ?? undefined]);
 
   return (
     <QueryView query={p}>
@@ -630,14 +724,33 @@ export function Apply() {
           <>
             <Heading title="Submit a proposal" description={item.title} />
 
-            <form className="project form" onSubmit={submit}>
-              <Countdown
-                deadline={item.application_deadline}
-                status={item.status}
-              />
-
+            <form className="project form bid-form" onSubmit={submit}>
+              <div className="spread">
+                <strong>
+                  Project budget {money(item.budget, item.currency)}
+                </strong>
+                <Countdown
+                  deadline={item.application_deadline}
+                  status={item.status}
+                />
+              </div>
               {/* Display the reason why the freelancer cannot apply. */}
-              {!allowed && <Notice error={eligibilityError} />}
+              {viewer.loading || myProposals.loading ? (
+                <p role="status">{eligibilityError}</p>
+              ) : (
+                !allowed && <Notice error={eligibilityError} />
+              )}
+              {(viewer.error || myProposals.error) && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    viewer.refresh();
+                    myProposals.refresh();
+                  }}
+                >
+                  Retry eligibility check
+                </Button>
+              )}
 
               <fieldset disabled={!allowed || a.busy}>
                 <label>

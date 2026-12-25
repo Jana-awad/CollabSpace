@@ -1,4 +1,4 @@
-/* Production frontend layout extensions to the original Orbit theme. */
+/* Shared controls and feedback */
 a {
   color: var(--accent);
   text-underline-offset: 3px;
@@ -8,9 +8,6 @@ a.logo,
 nav a,
 .conversation {
   text-decoration: none;
-}
-body {
-  font-size: 15px;
 }
 button,
 a,
@@ -25,9 +22,6 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
   outline: 3px solid var(--accent);
-}
-h1 {
-  font-size: clamp(32px, 4vw, 52px);
 }
 nav a {
   display: flex;
@@ -119,7 +113,7 @@ aside {
   align-items: center;
   gap: 5px;
   padding: 5px 9px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   border-radius: 999px;
   background: var(--accent-soft);
@@ -249,9 +243,6 @@ label select {
   align-items: center;
   gap: 15px;
 }
-.ring {
-  flex-shrink: 0;
-}
 .project .preserve,
 .preserve {
   white-space: pre-wrap;
@@ -287,12 +278,6 @@ label select {
   display: grid;
   gap: 14px;
 }
-.portfolio-img {
-  width: 100%;
-  height: 170px;
-  object-fit: cover;
-  border-radius: 11px;
-}
 .table-wrap {
   overflow: auto;
   border: 1px solid var(--border);
@@ -311,7 +296,7 @@ td {
   border-bottom: 1px solid var(--border);
 }
 th {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   text-transform: uppercase;
   white-space: nowrap;
@@ -371,18 +356,11 @@ td .status {
   padding: 16px 0;
   min-height: 0;
 }
-.bubble {
-  max-width: 85%;
-}
 .bubble p {
   color: inherit;
 }
-.bubble small {
-  color: inherit;
-  opacity: 0.75;
-}
 .composer {
-  display: flex !important;
+  display: flex;
   gap: 10px;
   align-items: flex-end;
 }
@@ -400,29 +378,17 @@ td .status {
 .skeleton {
   min-height: 140px;
 }
-.skeleton div {
-  height: 15px;
-  background: var(--border);
-  border-radius: 8px;
-  animation: pulse 1.1s ease infinite;
-  opacity: 0.7;
-}
 .skeleton div:nth-child(2) {
   width: 60%;
 }
 .skeleton div:nth-child(3) {
   width: 85%;
 }
-@keyframes pulse {
-  50% {
-    opacity: 0.3;
-  }
-}
 .spinning {
   animation: spin 1s linear infinite;
 }
 @media (max-width: 800px) {
-  nav {
+  aside nav {
     display: flex;
     overflow-x: auto;
     gap: 5px;
@@ -463,11 +429,5 @@ td .status {
   }
   .thread {
     min-height: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
   }
 }
