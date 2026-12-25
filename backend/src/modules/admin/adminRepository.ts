@@ -1,5 +1,5 @@
 import { db } from "../../config/database.js";
-
+import { AppError } from "../../errors/AppError.js";
 // GET ADMIN DASHBOARD STATISTICS
 export async function getAdminStats() {
   const result = await db.query(`
@@ -80,4 +80,103 @@ export async function getAdminUsers(search: string = "") {
   );
 
   return result.rows;
+}
+
+// GET AND SEARCH PROJECTS
+export async function getAdminProjects(search: string = "") {
+  const result = await db.query(
+    `SELECT
+       p.*,
+       ui.first_name AS client_first_name,
+       ui.last_name AS client_last_name
+     FROM projects p
+     JOIN users_info ui
+       ON p.client_id = ui.id
+     WHERE
+       p.title ILIKE $1
+       OR p.category ILIKE $1
+     ORDER BY p.created_at DESC`,
+    [`%${search}%`],
+  );
+
+  return result.rows;
+}
+// CANCEL PROJECT
+export async function cancelAdminProject(projectId: number) {
+  const client = await db.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // Find and lock the project
+    const result = await client.query(
+      `SELECT id, status
+       FROM projects
+       WHERE id = $1
+       FOR UPDATE`,
+      [projectId],
+    );
+
+    // Check if project exists
+    if (result.rows.length === 0) {
+      throw new AppError(404, "PROJECT_NOT_FOUND", "Project not found.");
+    }
+
+    const project = result.rows[0];
+
+    // Only open or closed applications can be cancelled
+    if (project.status !== "open" && project.status !== "applications_closed") {
+      throw new AppError(
+        409,
+        "INVALID_PROJECT_STATUS",
+        "This project cannot be cancelled.",
+      );
+    }
+
+    // Check if a freelancer has already been hired
+    const acceptedProposal = await client.query(
+      `SELECT id
+       FROM proposals
+       WHERE project_id = $1
+       AND status = 'accepted'`,
+      [projectId],
+    );
+
+    if (acceptedProposal.rows.length > 0) {
+      throw new AppError(
+        409,
+        "FREELANCER_ALREADY_HIRED",
+        "A freelancer has already been hired.",
+      );
+    }
+
+    // Reject pending proposals
+    await client.query(
+      `UPDATE proposals
+       SET status = 'rejected',
+           updated_at = NOW()
+       WHERE project_id = $1
+       AND status = 'pending'`,
+      [projectId],
+    );
+
+    // Cancel the project
+    const updatedProject = await client.query(
+      `UPDATE projects
+       SET status = 'cancelled',
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [projectId],
+    );
+
+    await client.query("COMMIT");
+
+    return updatedProject.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
