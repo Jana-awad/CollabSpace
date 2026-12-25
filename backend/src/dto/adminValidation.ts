@@ -6,3 +6,15 @@ export const adminUserSearchSchema = z.object({
 });
 
 export type AdminUserSearch = z.infer<typeof adminUserSearchSchema>;
+// VALIDATE PROJECT SEARCH
+export const adminProjectSearchSchema = z.object({
+  search: z.string().trim().max(200).optional(),
+});
+
+// VALIDATE PROJECT ID
+export const adminProjectIdSchema = z.coerce.number().int().positive();
+
+// VALIDATE PROJECT MODERATION
+export const adminProjectStatusSchema = z.object({
+  status: z.literal("cancelled"),
+});
