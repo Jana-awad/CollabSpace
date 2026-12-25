@@ -1,4 +1,4 @@
-import { get, patch, post } from "./http";
+import { get, patch, post, remove } from "./http";
 import type {
   AdminStats,
   AdminUser,
@@ -7,6 +7,7 @@ import type {
   Project,
   Skill,
 } from "../types";
+
 export const adminApi = {
   stats: (s?: AbortSignal) => get<AdminStats>("/admin/stats", undefined, s),
   users: async (
@@ -82,4 +83,6 @@ export const adminApi = {
   addSkill: (name: string) => post<Skill>("/admin/skills", { name }),
   editSkill: (id: number, name: string) =>
     patch<Skill>(`/admin/skills/${id}`, { name }),
+  skills: (s?: AbortSignal) => get<Skill[]>("/admin/skills", undefined, s),
+  deleteSkill: (id: number) => remove(`/admin/skills/${id}`),
 };
