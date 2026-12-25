@@ -182,10 +182,26 @@ export interface Page<T> {
   limit: number;
 }
 export interface AdminStats {
-  user_count: number;
-  project_count: number;
-  active_project_count: number;
-  completed_project_count: number;
-  freelancer_count: number;
-  client_count: number;
+  total_users: number;
+  total_clients: number;
+  total_freelancers: number;
+  total_admins: number;
+  total_projects: number;
+  open_projects: number;
+  applications_closed_projects: number;
+  in_progress_projects: number;
+  completed_projects: number;
+  cancelled_projects: number;
+  total_proposals: number;
+  total_skills: number;
+}
+export interface AdminUser {
+  id: number;
+  first_name: string;
+  last_name: string;
+  email: string;
+  role: Role[];
+  profile_image_url: string | null;
+  is_verified: boolean;
+  created_at: string;
 }
