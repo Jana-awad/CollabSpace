@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { Search } from "lucide-react";
+import { Search, LoaderCircle } from "lucide-react";
 import { projectsApi, matchesApi } from "../../api/projects";
 import { profileApi } from "../../api/profiles";
 import { useQuery } from "../../hooks/useQuery";
+import { errorMessage } from "../../api/http";
 import {
   Heading,
   QueryView,
@@ -11,6 +12,7 @@ import {
   Pagination,
   LinkButton,
   Notice,
+  Loading,
 } from "../../components/common/UI";
 import { ProjectCard } from "../../components/common/ProjectCard";
 import { applicationsOpen } from "../../utils/format";
@@ -211,67 +213,191 @@ export function Discovery() {
     </>
   );
 }
+
+
+// CS-65: Display AI-recommended projects.
 export function Matches() {
   const { user } = useAuth();
-  const q = useQuery("project-matches", (s) => matchesApi.projects(s));
+
+  // Track recommendation generation and feedback.
+
+  // Tracks whether AI is working
+  const [generating, setGenerating] = useState(false);
+  // Displays generation errors
+  const [generationError, setGenerationError] = useState("");
+  // Confirms successful generation
+  const [generationSuccess, setGenerationSuccess] = useState("");
+
+  // Load saved recommendations for the authenticated freelancer.
+  // Refresh every 30 seconds to remove unavailable projects.
+  const q = useQuery(
+    "project-matches-" + user?.id,
+    (signal) => matchesApi.projects(signal),
+    Boolean(user?.id),
+    30000,
+  );
+
+  // Display only this user's eligible project recommendations.
+  const validMatches = (q.data || [])
+    .filter(
+      (match) =>
+        match.user_id === user?.id &&
+        match.match_type === "project_match" &&
+        match.project &&
+        match.project.client_id !== user?.id &&
+        applicationsOpen(match.project),
+    )
+    .sort(
+      (a, b) => Number(b.match_score) - Number(a.match_score),
+    );
+
+  // Generate or regenerate recommendations.
+  async function generateRecommendations() {
+    if (!user || generating || q.loading) {
+      return;
+    }
+
+    setGenerating(true);
+    setGenerationError("");
+    setGenerationSuccess("");
+
+    try {
+      // Request new recommendations from the backend.
+      const matches = await matchesApi.generateProjects();
+
+      // Reload the saved recommendations after successful generation.
+      q.refresh();
+
+      if (matches.length === 0) {
+        setGenerationSuccess(
+          "No eligible projects were found.",
+        );
+      } else {
+        setGenerationSuccess(
+          "Project recommendations updated successfully.",
+        );
+      }
+    } catch (error) {
+      // Preserve the existing recommendations if AI fails.
+      setGenerationError(
+        errorMessage(error) +
+          " You can still browse projects manually.",
+      );
+    } finally {
+      // Allow the user to retry after the request finishes.
+      setGenerating(false);
+    }
+  }
+
   return (
     <>
       <Heading
         title="Your match universe"
-        description="AI recommendations are suggestions, not a guarantee of work."
+        description="AI recommendations are suggestions based on your profile and skills, not a guarantee of work."
         action={
           <LinkButton to="/freelancer/discover" outline>
             All projects
           </LinkButton>
         }
       />
-      {q.error ? (
+
+      {/* Recommendation controls */}
+      <div className="project">
+        <div className="actions">
+          <Button
+            disabled={!user || generating || q.loading}     //Prevents repeated clicks during generation
+            onClick={() => void generateRecommendations()}
+          >
+            {generating && (
+              <LoaderCircle
+                size={16}
+                className="spinning"
+              />
+            )}
+
+            {generating
+              ? "Generating recommendations..."
+              : validMatches.length > 0
+                ? "Regenerate recommendations"
+                : "Generate recommendations"}
+          </Button>
+
+          <LinkButton to="/freelancer/profile" outline>
+            Update profile
+          </LinkButton>
+        </div>
+
+        {generating && (
+          <p role="status">
+            AI is evaluating projects based on your
+            profile and skills. Please wait.
+          </p>
+        )}
+
+        <Notice
+          error={generationError}
+          success={generationSuccess}
+        />
+      </div>
+
+      {/* Handle errors while retrieving recommendations. */}
+      {q.error && (
         <div className="project">
-          <Notice error="Recommendations unavailable. You can still search and apply manually." />
+          <Notice
+            error="Could not load recommendations. You can still browse projects manually."
+          />
+
           <div className="actions">
-            <Button variant="outline" onClick={q.refresh}>
-              Retry
+            <Button
+              variant="outline"
+              disabled={generating || q.loading}   // Prevents repeated clicks during generation
+              onClick={q.refresh}
+            >
+              Retry loading
             </Button>
-            <LinkButton to="/freelancer/discover">Browse projects</LinkButton>
+
+            <LinkButton to="/freelancer/discover">
+              Browse projects
+            </LinkButton>
           </div>
         </div>
-      ) : (
-        <QueryView query={q}>
-          {(matches) => {
-            const valid = matches
-              .filter(
-                (m) =>
-                  m.match_type === "project_match" &&
-                  m.project &&
-                  m.project.client_id !== user?.id &&
-                  applicationsOpen(m.project),
-              )
-              .sort((a, b) => Number(b.match_score) - Number(a.match_score));
-            return valid.length ? (
-              <div className="grid">
-                {valid.map((m) => (
-                  <ProjectCard
-                    key={m.id}
-                    project={m.project!}
-                    match={m}
-                    role="freelancer"
-                  />
-                ))}
-              </div>
-            ) : (
-              <Empty
-                title="No matching open projects"
-                description="Complete your profile and check again later."
-                action={
-                  <LinkButton to="/freelancer/profile" outline>
-                    Update profile
-                  </LinkButton>
-                }
-              />
-            );
-          }}
-        </QueryView>
       )}
+
+      {/* Loading, results and empty states. */}
+      {q.loading ||
+      (generating && validMatches.length === 0) ? (
+        <Loading />
+      ) : validMatches.length > 0 ? (
+        <>
+          <p role="status">
+            {validMatches.length} evaluated projects
+          </p>
+
+          <div className="grid">
+            {validMatches.map((match) => (
+              <ProjectCard
+                key={match.id}
+                project={match.project!}
+                match={match}
+                role="freelancer"
+              />
+            ))}
+          </div>
+        </>
+      ) : q.data !== null && !q.error ? (
+        <Empty
+          title="No project recommendations yet"
+          description="Generate recommendations based on your profile and skills, or browse all available projects."
+          action={
+            <LinkButton
+              to="/freelancer/discover"
+              outline
+            >
+              Browse projects
+            </LinkButton>
+          }
+        />
+      ) : null}
     </>
   );
 }
