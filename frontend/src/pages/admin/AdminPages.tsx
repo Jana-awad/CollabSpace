@@ -233,10 +233,18 @@ export function AdminProjects() {
                     </div>
                     <p>{p.description}</p>
                     <p>
+                      <strong>Project owner: </strong>
+                      {p.client_first_name} {p.client_last_name}
+                    </p>
+                    <p>
+                      <strong>Category: </strong>
+                      {p.category}
+                    </p>
+                    <p>
                       {money(p.budget, p.currency)} · Application deadline{" "}
                       {dateTime(p.application_deadline)}
                     </p>
-                    {!["cancelled", "completed"].includes(p.status) && (
+                    {["open", "applications_closed"].includes(p.status) && (
                       <Button
                         variant="danger"
                         disabled={a.busy}

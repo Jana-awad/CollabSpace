@@ -205,3 +205,20 @@ export interface AdminUser {
   is_verified: boolean;
   created_at: string;
 }
+export interface AdminProject {
+  id: number;
+  client_id: number;
+  title: string;
+  description: string;
+  category: string;
+  budget: number | string;
+  currency: string;
+  application_deadline: string;
+  delivery_deadline: string;
+  status: ProjectStatus;
+  client_first_name: string;
+  client_last_name: string;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}

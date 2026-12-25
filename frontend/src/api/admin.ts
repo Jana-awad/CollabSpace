@@ -1,5 +1,12 @@
 import { get, patch, post } from "./http";
-import type { AdminStats, AdminUser, Page, Project, Skill } from "../types";
+import type {
+  AdminStats,
+  AdminUser,
+  AdminProject,
+  Page,
+  Project,
+  Skill,
+} from "../types";
 export const adminApi = {
   stats: (s?: AbortSignal) => get<AdminStats>("/admin/stats", undefined, s),
   users: async (
@@ -35,11 +42,43 @@ export const adminApi = {
       limit: params.limit,
     };
   },
-  projects: (
-    params: { search: string; status?: string; page: number; limit: number },
+  projects: async (
+    params: {
+      search: string;
+      status?: string;
+      page: number;
+      limit: number;
+    },
     s?: AbortSignal,
-  ) => get<Page<Project>>("/admin/projects", params, s),
-  cancel: (id: number) => patch<Project>(`/admin/projects/${id}/cancel`, {}),
+  ): Promise<Page<AdminProject>> => {
+    // Retrieve projects from backend
+    const projects = await get<AdminProject[]>(
+      "/admin/projects",
+      { search: params.search },
+      s,
+    );
+
+    // Filter projects by status
+    const filteredProjects = params.status
+      ? projects.filter((project) => project.status === params.status)
+      : projects;
+
+    // Calculate pagination
+    const start = (params.page - 1) * params.limit;
+
+    const items = filteredProjects.slice(start, start + params.limit);
+
+    return {
+      items: items,
+      total: filteredProjects.length,
+      page: params.page,
+      limit: params.limit,
+    };
+  },
+  cancel: (id: number) =>
+    patch<Pick<Project, "id" | "status">>(`/admin/projects/${id}/status`, {
+      status: "cancelled",
+    }),
   addSkill: (name: string) => post<Skill>("/admin/skills", { name }),
   editSkill: (id: number, name: string) =>
     patch<Skill>(`/admin/skills/${id}`, { name }),
