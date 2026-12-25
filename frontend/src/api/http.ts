@@ -1,4 +1,8 @@
-import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
+import axios, {
+  AxiosError,
+  type AxiosRequestConfig,
+  type InternalAxiosRequestConfig,
+} from "axios";
 import type { AuthSessionResponse } from "./auth";
 
 export const http = axios.create({
@@ -176,8 +180,12 @@ export async function get<T>(
   return unwrap<T>((await http.get(path, { params, signal })).data);
 }
 
-export async function post<T>(path: string, body?: object) {
-  return unwrap<T>((await http.post(path, body)).data);
+export async function post<T>(
+  path: string,
+  body?: object,
+  config?: Pick<AxiosRequestConfig, "timeout">,
+) {
+  return unwrap<T>((await http.post(path, body, config)).data);
 }
 
 export async function patch<T>(path: string, body?: object) {

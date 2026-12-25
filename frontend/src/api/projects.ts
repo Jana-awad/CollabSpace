@@ -72,6 +72,8 @@ export const proposalsApi = {
 };
 
 export const matchesApi = {
+  generateFreelancers: (id: number) =>
+    post<AiMatch[]>(`/projects/${id}/matches`, undefined, { timeout: 120_000 }),
   freelancers: (id: number, s?: AbortSignal) =>
     get<AiMatch[]>(`/projects/${id}/matches`, undefined, s),
 
