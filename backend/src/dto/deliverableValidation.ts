@@ -28,12 +28,27 @@ export const deliverableSchema = z
     submission_url: linkSchema,
   })
   .strict()
+  .refine((data) => Boolean(data.file_url || data.submission_url), {
+    message: "A file URL or submission URL is required.",
+    path: ["submission_url"],
+  });
+
+export type DeliverableData = z.infer<typeof deliverableSchema>;
+
+// CS-104: Validate approval and revision requests.
+export const deliverableReviewSchema = z
+  .object({
+    status: z.enum(["revision_requested", "approved"]),
+    revision_feedback: z.string().trim().nullable().optional(),
+  })
+  .strict()
   .refine(
-    (data) => Boolean(data.file_url || data.submission_url),
+    (data) =>
+      data.status !== "revision_requested" || Boolean(data.revision_feedback),
     {
-      message: "A file URL or submission URL is required.",
-      path: ["submission_url"],
+      message: "Revision feedback is required.",
+      path: ["revision_feedback"],
     },
   );
 
-export type DeliverableData = z.infer<typeof deliverableSchema>;
+export type DeliverableReviewData = z.infer<typeof deliverableReviewSchema>;
