@@ -94,6 +94,14 @@ export const matchesApi = {
   freelancers: (id: number, s?: AbortSignal) =>
     get<AiMatch[]>(`/projects/${id}/matches`, undefined, s),
 
+  // Retrieve saved recommendations using GET
   projects: (s?: AbortSignal) =>
     get<AiMatch[]>("/matches/projects", undefined, s),
+
+  // CS-65: Generate or regenerate project recommendations.
+  // and save recommendations using POST
+  generateProjects: () =>
+    post<AiMatch[]>("/matches/projects", undefined, {
+      timeout: 120_000,
+    }),
 };
