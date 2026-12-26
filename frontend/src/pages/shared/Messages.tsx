@@ -26,7 +26,7 @@ function Thread({
   const { user } = useAuth(),
     [content, setContent] = useState(""),
     a = useAction(),
-    last = useRef<HTMLDivElement>(null),
+    scroll = useRef<HTMLDivElement>(null),
     q = useQuery(
       "messages-" + conversation.id,
       (s) => chatApi.messages(conversation.id, s),
@@ -36,7 +36,8 @@ function Thread({
   const lastId = q.data?.at(-1)?.id;
   useEffect(() => {
     if (q.data) {
-      last.current?.scrollIntoView({ block: "nearest" });
+      if (scroll.current)
+        scroll.current.scrollTop = scroll.current.scrollHeight;
       if (q.data.some((m) => m.sender_id !== user?.id && !m.is_read))
         void chatApi
           .read(conversation.id)
@@ -54,7 +55,7 @@ function Thread({
     if (!text) return;
     const m = await a.run(() => chatApi.send(conversation.id, text));
     if (m) {
-      setContent("");
+      setContent((current) => (current.trim() === text ? "" : current));
       q.refresh();
       refreshList();
     }
@@ -84,6 +85,8 @@ function Thread({
       </header>
       <div
         className="thread-scroll"
+        ref={scroll}
+        tabIndex={0}
         role="log"
         aria-live="polite"
         aria-label="Message history"
@@ -106,7 +109,6 @@ function Thread({
                     </small>
                   </div>
                 ))}
-                <div ref={last} />
               </div>
             ) : (
               <Empty
@@ -139,6 +141,7 @@ function Thread({
   );
 }
 export default function Messages() {
+  const [search, setSearch] = useState("");
   const { role, id } = useParams(),
     active = role === "client" ? "client" : "freelancer",
     { user } = useAuth(),
@@ -161,33 +164,55 @@ export default function Messages() {
             <div className="chat-layout">
               <section className="project inbox">
                 <h3>Conversations</h3>
-                {items.map((c) => {
-                  const other =
-                    user?.id === c.client_id ? c.freelancer : c.client;
-                  return (
-                    <NavLink
-                      className={({ isActive }) =>
-                        "conversation " + (isActive ? "selected" : "")
-                      }
-                      key={c.id}
-                      to={`/${active}/messages/${c.id}`}
-                    >
-                      <Avatar user={other} />
-                      <div>
-                        <strong>{fullName(other)}</strong>
-                        <p>{c.project?.title || `Project #${c.project_id}`}</p>
-                        {c.last_message && (
-                          <small className="clamp">
-                            {c.last_message.content}
-                          </small>
+                <input
+                  type="search"
+                  aria-label="Search conversations"
+                  placeholder="Search conversations"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {items
+                  .filter((c) =>
+                    [
+                      c.project?.title,
+                      fullName(
+                        user?.id === c.client_id ? c.freelancer : c.client,
+                      ),
+                    ]
+                      .join(" ")
+                      .toLowerCase()
+                      .includes(search.trim().toLowerCase()),
+                  )
+                  .map((c) => {
+                    const other =
+                      user?.id === c.client_id ? c.freelancer : c.client;
+                    return (
+                      <NavLink
+                        className={({ isActive }) =>
+                          "conversation " + (isActive ? "selected" : "")
+                        }
+                        key={c.id}
+                        to={`/${active}/messages/${c.id}`}
+                      >
+                        <Avatar user={other} />
+                        <div>
+                          <strong>{fullName(other)}</strong>
+                          <p>
+                            {c.project?.title || `Project #${c.project_id}`}
+                          </p>
+                          {c.last_message && (
+                            <small className="clamp">
+                              {c.last_message.content}
+                            </small>
+                          )}
+                        </div>
+                        {!!c.unread_count && (
+                          <span className="unread">{c.unread_count}</span>
                         )}
-                      </div>
-                      {!!c.unread_count && (
-                        <span className="unread">{c.unread_count}</span>
-                      )}
-                    </NavLink>
-                  );
-                })}
+                      </NavLink>
+                    );
+                  })}
+                <p className="no-conversations">No matching conversations.</p>
               </section>
               {selected ? (
                 <Thread

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { projectsApi } from "../../api/projects";
+import { projectsApi, proposalsApi } from "../../api/projects";
 import { deliveryApi, chatApi, reviewsApi } from "../../api/collaboration";
 import { useAuth } from "../../context/AuthContext";
 import { useAction } from "../../hooks/useAction";
@@ -126,7 +126,7 @@ function DeliveryCard({
     [revision, setRevision] = useState(false),
     [feedback, setFeedback] = useState("");
   return (
-    <article className="project">
+    <article className="project delivery">
       <div className="spread">
         <h3>{d.title}</h3>
         <Badge status={d.status} />
@@ -316,13 +316,17 @@ function WorkspaceContent({
     { user } = useAuth(),
     nav = useNavigate(),
     a = useAction();
-  const q = useQuery("deliverables-" + p.id, (s) => deliveryApi.list(p.id, s)),
-    [edit, setEdit] = useState<Deliverable | "new" | null>(null);
   const freelancer = p.accepted_proposal?.freelancer_id,
     client = role === "client" && p.client_id === user?.id,
     hired = role === "freelancer" && freelancer === user?.id,
     inProgress = p.status === "in_progress",
     finished = p.status === "completed";
+  const q = useQuery(
+      "deliverables-" + p.id,
+      (s) => deliveryApi.list(p.id, s),
+      (client || hired) && (inProgress || finished),
+    ),
+    [edit, setEdit] = useState<Deliverable | "new" | null>(null);
   if ((!client && !hired) || (!inProgress && !finished))
     return (
       <Empty
@@ -346,7 +350,10 @@ function WorkspaceContent({
           <Badge status={p.status} />
           <h2>Deliver and collaborate.</h2>
           <p>Delivery deadline: {dateTime(p.delivery_deadline)}</p>
-          <p>Freelancer: {fullName(p.accepted_proposal?.freelancer)}</p>
+          <p>
+            Freelancer:{" "}
+            {fullName(hired ? user : p.accepted_proposal?.freelancer)}
+          </p>
           <div className="actions">
             {freelancer && (
               <Button
@@ -388,6 +395,14 @@ function WorkspaceContent({
           <>
             {items.length ? (
               <div className="stack">
+                <label className="approval-progress">
+                  {items.filter((d) => d.status === "approved").length} of{" "}
+                  {items.length} deliverables approved
+                  <progress
+                    value={items.filter((d) => d.status === "approved").length}
+                    max={items.length}
+                  />
+                </label>
                 {items.map((d) => (
                   <DeliveryCard
                     key={d.id}
@@ -409,8 +424,8 @@ function WorkspaceContent({
               <div className="project">
                 <h3>Complete project</h3>
                 <p>
-                  The server verifies completion eligibility. At least one
-                  approved deliverable is expected.
+                  Approve all submitted deliverables before completing the
+                  project.
                 </p>
                 <Button
                   disabled={
@@ -443,8 +458,27 @@ function WorkspaceContent({
   );
 }
 export default function Workspace() {
-  const { id } = useParams(),
-    q = useQuery("workspace-" + id, (s) => projectsApi.get(Number(id), s));
+  const { id, role } = useParams();
+  const { user } = useAuth();
+  const q = useQuery("workspace-" + role + "-" + id, async (s) => {
+    const project = await projectsApi.get(Number(id), s);
+    if (
+      project.accepted_proposal ||
+      !["in_progress", "completed"].includes(project.status)
+    )
+      return project;
+    if (role === "client" && project.client_id !== user?.id) return project;
+    const rows =
+      role === "client"
+        ? await proposalsApi.list(project.id, s)
+        : await proposalsApi.mine(s);
+    return {
+      ...project,
+      accepted_proposal: rows.find(
+        (row) => row.project_id === project.id && row.status === "accepted",
+      ),
+    };
+  });
   return (
     <QueryView query={q}>
       {(p) => <WorkspaceContent project={p} refreshProject={q.refresh} />}

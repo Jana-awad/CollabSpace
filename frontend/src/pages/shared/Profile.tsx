@@ -1,5 +1,10 @@
+import {
+  Artwork,
+  TalentActions,
+  Samples,
+} from "../../components/common/Artwork";
 import { useState, type FormEvent } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { profileApi, type ProfileInput } from "../../api/profiles";
 import { useAuth } from "../../context/AuthContext";
 import { useQuery } from "../../hooks/useQuery";
@@ -109,9 +114,14 @@ function PortfolioForm({
         Project URL
         <input
           type="url"
+          placeholder="https://"
           value={projectUrl}
           onChange={(e) => setProjectUrl(e.target.value)}
         />
+        <small>
+          Link to the live project, repository or case study. Leave blank to use
+          the portfolio detail page.
+        </small>
       </label>
       <label>
         Portfolio image
@@ -134,10 +144,13 @@ function PortfolioForm({
 
       {safeUrl(imageUrl) && (
         <>
-          <img
-            className="portfolio-img"
-            src={safeUrl(imageUrl)}
-            alt="Portfolio image preview"
+          <Artwork
+            item={{
+              title: title || "Portfolio image preview",
+              image_url: imageUrl,
+              project_url: projectUrl,
+              description,
+            }}
           />
 
           <Button
@@ -180,9 +193,11 @@ function Portfolio({
   return (
     <>
       <div className="spread">
-        <h2>Portfolio</h2>
+        <h2>Portfolio ({profile.portfolio_items?.length ?? 0})</h2>
         {editable && (
-          <Button onClick={() => setEditing("new")}>Add item</Button>
+          <Button disabled={!!editing} onClick={() => setEditing("new")}>
+            Add portfolio item
+          </Button>
         )}
       </div>
       <Notice error={a.error} />
@@ -198,50 +213,38 @@ function Portfolio({
         />
       )}
       {profile.portfolio_items?.length ? (
-        <div className="grid">
-          {profile.portfolio_items.map((p) => (
-            <article className="project" key={p.id}>
-              {safeUrl(p.image_url) && (
-                <img
-                  className="portfolio-img"
-                  src={safeUrl(p.image_url)}
-                  alt={p.title}
-                />
-              )}
-              <h3>{p.title}</h3>
-              <p>{p.description}</p>
-              {safeUrl(p.project_url) && (
-                <a
-                  href={safeUrl(p.project_url)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  View work
-                </a>
-              )}
-              {editable && (
-                <div className="actions">
-                  <Button variant="outline" onClick={() => setEditing(p)}>
-                    Edit
-                  </Button>
-                  <Button
-                    variant="danger"
-                    disabled={a.busy}
-                    onClick={() => {
-                      if (window.confirm("Remove this portfolio item?"))
-                        void a.run(async () => {
-                          await profileApi.portfolios.delete(p.id);
-                          refresh?.();
-                        });
-                    }}
-                  >
-                    Delete
-                  </Button>
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
+        <Samples
+          items={profile.portfolio_items}
+          owner={editable}
+          controls={
+            editable
+              ? (p) => (
+                  <div className="actions">
+                    <Button
+                      variant="outline"
+                      disabled={!!editing || a.busy}
+                      onClick={() => setEditing(p)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="danger"
+                      disabled={a.busy || !!editing}
+                      onClick={() => {
+                        if (window.confirm("Remove this portfolio item?"))
+                          void a.run(async () => {
+                            await profileApi.portfolios.delete(p.id);
+                            refresh?.();
+                          });
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                )
+              : undefined
+          }
+        />
       ) : (
         <Empty title="No portfolio items" />
       )}
@@ -258,6 +261,7 @@ function SkillEditor({
 }) {
   const a = useAction();
 
+  const [term, setTerm] = useState("");
   const [catalog, setCatalog] = useState(skills);
 
   const [newSkill, setNewSkill] = useState("");
@@ -299,6 +303,7 @@ function SkillEditor({
       }));
 
       setNewSkill("");
+      setTerm("");
     }, "Skill added to your selection.");
   }
 
@@ -317,12 +322,13 @@ function SkillEditor({
   }
 
   return (
-    <form className="project" onSubmit={saveSkills}>
+    <form className="project skill-editor" onSubmit={saveSkills}>
       <h2>Your skills</h2>
 
       {/* Create a new skill */}
       <div className="spread">
         <input
+          aria-label="New skill"
           placeholder="Enter a new skill"
           maxLength={100}
           value={newSkill}
@@ -341,52 +347,72 @@ function SkillEditor({
       </div>
 
       {/* Display available skills */}
-      {catalog.map((s) => (
-        <div className="spread" key={s.id}>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={s.id in selected}
-              onChange={(e) => {
-                if (e.target.checked) {
+      <div className="spread">
+        <label>
+          Filter skills
+          <input
+            type="search"
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.preventDefault();
+            }}
+          />
+        </label>
+        <strong>{Object.keys(selected).length} selected</strong>
+      </div>
+      {term &&
+        !catalog.some((s) =>
+          s.name.toLowerCase().includes(term.trim().toLowerCase()),
+        ) && <p>No matching skills.</p>}
+      {catalog
+        .filter((s) => s.name.toLowerCase().includes(term.trim().toLowerCase()))
+        .map((s) => (
+          <div className="spread" key={s.id}>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={s.id in selected}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    setSelected({
+                      ...selected,
+                      [s.id]: "beginner",
+                    });
+                  } else {
+                    const updated = { ...selected };
+
+                    delete updated[s.id];
+
+                    setSelected(updated);
+                  }
+                }}
+              />
+
+              {s.name}
+            </label>
+
+            {/* Display proficiency if skill is selected */}
+            {s.id in selected && (
+              <select
+                aria-label={s.name + " proficiency"}
+                value={selected[s.id]}
+                onChange={(e) =>
                   setSelected({
                     ...selected,
-                    [s.id]: "beginner",
-                  });
-                } else {
-                  const updated = { ...selected };
-
-                  delete updated[s.id];
-
-                  setSelected(updated);
+                    [s.id]: e.target.value as Proficiency,
+                  })
                 }
-              }}
-            />
-
-            {s.name}
-          </label>
-
-          {/* Display proficiency if skill is selected */}
-          {s.id in selected && (
-            <select
-              aria-label={s.name + " proficiency"}
-              value={selected[s.id]}
-              onChange={(e) =>
-                setSelected({
-                  ...selected,
-                  [s.id]: e.target.value as Proficiency,
-                })
-              }
-            >
-              {["beginner", "intermediate", "advanced"].map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      ))}
+              >
+                {["beginner", "intermediate", "advanced"].map((level) => (
+                  <option key={level} value={level}>
+                    {level}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        ))}
 
       {catalog.length === 0 && <p>No skills in the catalog yet.</p>}
 
@@ -682,7 +708,10 @@ export function MyProfile() {
               <div className="project">
                 <h3>Enable {other} workspace</h3>
 
-                <p>Use both marketplace roles with the same account.</p>
+                <p>
+                  Adding a role after registration is currently unavailable. You
+                  can select both roles when creating an account.
+                </p>
 
                 <Notice error={a.error} success={a.success} />
 
@@ -745,8 +774,11 @@ export function MyProfile() {
   );
 }
 export function Talent() {
-  const [search, setSearch] = useState(""),
-    [filter, setFilter] = useState(""),
+  const [params, setParams] = useSearchParams();
+  const [search, setSearch] = useState(
+      params.get("search")?.slice(0, 100) ?? "",
+    ),
+    [filter, setFilter] = useState(search),
     [skillId, setSkillId] = useState(""),
     [page, setPage] = useState(1),
     skills = useQuery("skills", () => profileApi.skills()),
@@ -774,7 +806,10 @@ export function Talent() {
         className="project filters"
         onSubmit={(e) => {
           e.preventDefault();
-          setFilter(search);
+          setFilter(search.trim());
+          setParams(search.trim() ? { search: search.trim() } : {}, {
+            replace: true,
+          });
           setPage(1);
         }}
       >
@@ -818,7 +853,7 @@ export function Talent() {
             {data.items.length ? (
               <div className="grid">
                 {data.items.map((p) => (
-                  <article className="project" key={p.id}>
+                  <article className="project talent" key={p.id}>
                     <div className="person">
                       <Avatar user={p} />
                       <div>
@@ -829,12 +864,12 @@ export function Talent() {
                     {p.is_verified && <Badge status="verified" />}
                     <p>{p.bio || "No bio provided."}</p>
                     <small>
-                      {p.years_of_experience ?? 0} years of experience
+                      {p.years_of_experience == null
+                        ? "Experience not listed"
+                        : p.years_of_experience + " years of experience"}
                     </small>
                     <Badge status={p.availability_status || "unavailable"} />
-                    <LinkButton to={`/client/talent/${p.id}`} outline>
-                      View profile
-                    </LinkButton>
+                    <TalentActions person={p} />
                   </article>
                 ))}
               </div>
@@ -885,7 +920,7 @@ export function PublicProfile() {
           />
 
           {/* Professional profile */}
-          <article className="project">
+          <article className="project profile-card">
             <Avatar user={p} />
 
             {p.is_verified && <Badge status="verified" />}
@@ -894,7 +929,11 @@ export function PublicProfile() {
 
             <p className="preserve">{p.bio || "No bio provided."}</p>
 
-            <p>{p.years_of_experience ?? 0} years of experience</p>
+            <p>
+              {p.years_of_experience == null
+                ? "Experience not listed"
+                : p.years_of_experience + " years of experience"}
+            </p>
 
             {/* Freelancer skills */}
             <h3>Skills</h3>

@@ -1,3 +1,5 @@
+import { Eye, EyeOff, KeyRound, MailCheck, ShieldCheck } from "lucide-react";
+import { OrbitScene } from "../../components/common/OrbitScene";
 import { useState, useEffect, type SubmitEvent } from "react";
 import {
   Link,
@@ -26,8 +28,10 @@ interface VerifyState {
 function AuthFrame({
   title,
   children,
+  step,
 }: {
   title: string;
+  step?: "code" | "email" | "password";
   children: React.ReactNode;
 }) {
   return (
@@ -36,10 +40,33 @@ function AuthFrame({
         <Logo />
         <ThemeToggle />
       </div>
-      <section className="project">
-        <h1>{title}</h1>
-        {children}
-      </section>
+      <div className="auth-panel">
+        <div className="auth-art">
+          <OrbitScene compact />
+          <h2>Work in Orbit.</h2>
+          <p>Where talent meets opportunity. Where ideas become reality.</p>
+        </div>
+        <section className="project">
+          {step && (
+            <div className="auth-step">
+              {step === "code" ? (
+                <KeyRound />
+              ) : step === "email" ? (
+                <MailCheck />
+              ) : (
+                <ShieldCheck />
+              )}
+              {step === "code"
+                ? "Sign in / 2 of 2"
+                : step === "email"
+                  ? "Account activation"
+                  : "Sign in / 1 of 2"}
+            </div>
+          )}
+          <h1>{title}</h1>
+          {children}
+        </section>
+      </div>
     </div>
   );
 }
@@ -48,11 +75,13 @@ export function Login() {
   const a = useAction();
   const navigate = useNavigate();
   const { setSession } = useAuth();
+  const location = useLocation();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   // Store the current OTP challenge and the entered code.
+  const [reveal, setReveal] = useState(false);
   const [challenge, setChallenge] = useState<LoginChallenge | null>(null);
 
   // Stores the six-digit OTP entered by the user
@@ -87,6 +116,7 @@ export function Login() {
   function acceptChallenge(next: LoginChallenge) {
     const currentTime = Date.now();
 
+    setReveal(false);
     setChallenge(next);
     setCode("");
     setPassword("");
@@ -149,7 +179,19 @@ export function Login() {
     const primaryRole = signedInUser.role[0];
 
     setCode("");
-    navigate(roleHome(primaryRole), { replace: true });
+    // Only restore discovery links that belong to this verified session.
+    const destination = location.state?.destination;
+    const allowed =
+      (destination === "/client/talent" &&
+        signedInUser.role.includes("client")) ||
+      (destination === "/freelancer/discover" &&
+        signedInUser.role.includes("freelancer"));
+    navigate(
+      allowed
+        ? { pathname: destination, search: location.state.search }
+        : roleHome(primaryRole),
+      { replace: true },
+    );
   }
 
   // Request a replacement login code.
@@ -178,7 +220,7 @@ export function Login() {
   // Display the OTP screen after successful password validation.
   if (challenge) {
     return (
-      <AuthFrame title="Verify your login.">
+      <AuthFrame step="code" title="Verify your login.">
         <p>Enter the six-digit code sent to {challenge.email}.</p>
 
         {expired ? (
@@ -192,6 +234,8 @@ export function Login() {
             Verification code
             <input
               type="text"
+              autoFocus
+              className="otp"
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
@@ -200,7 +244,7 @@ export function Login() {
               required
               disabled={expired || a.busy}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ""))}
             />
           </label>
 
@@ -230,7 +274,7 @@ export function Login() {
 
   // Display the normal sign-in form before requesting an OTP.
   return (
-    <AuthFrame title="Welcome back.">
+    <AuthFrame step="password" title="Welcome back.">
       <p>Sign in to your CollabSpace workspace.</p>
 
       <form onSubmit={submit}>
@@ -238,6 +282,7 @@ export function Login() {
           Email
           <input
             type="email"
+            maxLength={150}
             autoComplete="email"
             required
             value={email}
@@ -245,16 +290,25 @@ export function Login() {
           />
         </label>
 
-        <label>
-          Password
+        <div className="password-entry">
+          <label htmlFor="current-password">Password</label>
           <input
-            type="password"
+            id="current-password"
+            type={reveal ? "text" : "password"}
             autoComplete="current-password"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-        </label>
+          <button
+            type="button"
+            aria-label={reveal ? "Hide password" : "Show password"}
+            aria-pressed={reveal}
+            onClick={() => setReveal(!reveal)}
+          >
+            {reveal ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
+        </div>
 
         <Notice error={a.error} />
         <Submit busy={a.busy}>Sign in</Submit>
@@ -303,11 +357,19 @@ export function Register() {
       return;
     }
 
+    if (!first.trim() || !last.trim()) {
+      a.setError("Enter your first and last name.");
+      return;
+    }
     if (password !== confirm) {
       a.setError("Passwords must match.");
       return;
     }
     const fullName = `${first.trim()} ${last.trim()}`.trim();
+    if (fullName.length > 120) {
+      a.setError("Full name must be 120 characters or fewer.");
+      return;
+    }
     const trimmedEmail = email.trim();
     const res = await a.run(() =>
       authApi.register({
@@ -354,6 +416,7 @@ export function Register() {
           Email
           <input
             type="email"
+            maxLength={150}
             required
             autoComplete="email"
             value={email}
@@ -384,6 +447,7 @@ export function Register() {
           <input
             type="password"
             autoComplete="new-password"
+            maxLength={128}
             minLength={8}
             required
             value={password}
@@ -395,6 +459,7 @@ export function Register() {
           <input
             type="password"
             autoComplete="new-password"
+            maxLength={128}
             required
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
@@ -418,12 +483,18 @@ export function Verify() {
   const state = (location.state as VerifyState | null) || null;
 
   const [token, setToken] = useState("");
-  const [email, setEmail] = useState(state?.email ?? "");
+  const [email, setEmail] = useState(
+    state?.email ?? new URLSearchParams(location.search).get("email") ?? "",
+  );
 
   // Verify the registration email using the received token.
   async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
 
+    if (!token.trim()) {
+      a.setError("Enter your verification token.");
+      return;
+    }
     const res = await a.run(() => authApi.verifyEmail(token.trim()));
 
     if (res) {
@@ -446,7 +517,7 @@ export function Verify() {
   }
 
   return (
-    <AuthFrame title="Verify your email.">
+    <AuthFrame step="email" title="Verify your email.">
       <p>
         Enter the verification token sent to your email to activate your
         account.
@@ -473,6 +544,7 @@ export function Verify() {
           Email
           <input
             type="email"
+            maxLength={150}
             autoComplete="email"
             required
             value={email}

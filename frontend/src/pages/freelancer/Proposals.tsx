@@ -1,3 +1,4 @@
+import { StatusFilter } from "../../components/common/StatusFilter";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { proposalsApi } from "../../api/projects";
@@ -13,7 +14,7 @@ import {
   Notice,
   LinkButton,
 } from "../../components/common/UI";
-import { label, money, dateTime } from "../../utils/format";
+import { money, dateTime } from "../../utils/format";
 export default function Proposals() {
   const q = useQuery("my-proposals", (s) => proposalsApi.mine(s)),
     a = useAction(),
@@ -28,16 +29,12 @@ export default function Proposals() {
           <LinkButton to="/freelancer/discover">Find projects</LinkButton>
         }
       />
-      <label>
-        Status
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          {["all", "pending", "accepted", "rejected", "withdrawn"].map((s) => (
-            <option key={s} value={s}>
-              {label(s)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <StatusFilter
+        options={["pending", "accepted", "rejected", "withdrawn"]}
+        values={q.data?.map((p) => p.status)}
+        selected={status}
+        onChange={setStatus}
+      />
       <Notice error={a.error} success={a.success} />
       <QueryView query={q}>
         {(items) => {
@@ -47,14 +44,16 @@ export default function Proposals() {
           return rows.length ? (
             <div className="stack">
               {rows.map((p) => (
-                <article className="project" key={p.id}>
+                <article className="project proposal" key={p.id}>
                   <div className="spread">
                     <h3>{p.project?.title || `Project #${p.project_id}`}</h3>
                     <Badge status={p.status} />
                   </div>
                   <p>
-                    {money(p.proposed_price, p.project?.currency)} ·{" "}
-                    {p.estimated_duration_days} days
+                    <strong className="price">
+                      {money(p.proposed_price, p.project?.currency)}
+                    </strong>{" "}
+                    · {p.estimated_duration_days} days
                   </p>
                   <p className="preserve">{p.cover_letter}</p>
                   <small>Submitted {dateTime(p.submitted_at)}</small>

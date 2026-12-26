@@ -1,7 +1,7 @@
 import {
   createContext,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -10,14 +10,25 @@ const ThemeContext = createContext<{ theme: Theme; toggle: () => void } | null>(
   null,
 );
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() =>
-    window.matchMedia("(prefers-color-scheme: dark)").matches
+  const [theme, setTheme] = useState<Theme>(() => {
+    try {
+      const saved = localStorage.getItem("collabspace-theme");
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      /* Storage may be disabled */
+    }
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
       ? "dark"
-      : "light",
-  );
-  useEffect(() => {
+      : "light";
+  });
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
+    try {
+      localStorage.setItem("collabspace-theme", theme);
+    } catch {
+      /* Storage may be disabled */
+    }
   }, [theme]);
   return (
     <ThemeContext.Provider

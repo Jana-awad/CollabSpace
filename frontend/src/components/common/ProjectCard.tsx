@@ -1,8 +1,8 @@
-import { Tags, Badge, Countdown, LinkButton, ScoreRing } from "./UI";
+import { useDeadlines } from "../../hooks/useDeadlines";
+import { Avatar, Tags, Badge, Countdown, LinkButton, ScoreRing } from "./UI";
 import type { Project, AiMatch, Role } from "../../types";
 import { effectiveStatus, money, fullName } from "../../utils/format";
 import { Briefcase } from "lucide-react";
-import { useState, useEffect } from "react";
 
 export function ProjectCard({
   project: p,
@@ -13,22 +13,18 @@ export function ProjectCard({
   role: Role;
   match?: AiMatch;
 }) {
-  const [, setTick] = useState(0);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTick((previous) => previous + 1);
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, []);
+  useDeadlines([p]);
 
   return (
-    <article className="project">
+    <article className="project listing">
       <div className="spread">
-        <div className="mark">
-          <Briefcase size={20} />
-        </div>
+        {p.client ? (
+          <Avatar user={p.client} />
+        ) : (
+          <div className="mark">
+            <Briefcase size={20} />
+          </div>
+        )}
         <Badge status={effectiveStatus(p)} />
       </div>
 
@@ -46,7 +42,10 @@ export function ProjectCard({
       {match && (
         <div className="match-row">
           <ScoreRing score={match.match_score} />
-          <p>{match.explanation}</p>
+          <div>
+            <strong>AI project match</strong>
+            <p>{match.explanation}</p>
+          </div>
         </div>
       )}
 
@@ -56,9 +55,16 @@ export function ProjectCard({
         <Countdown deadline={p.application_deadline} status={p.status} />
       </div>
 
-      <LinkButton to={`/${role}/projects/${p.id}`} outline>
-        View project
-      </LinkButton>
+      <div className="listing-links">
+        <LinkButton to={`/${role}/projects/${p.id}`} outline>
+          View project
+        </LinkButton>
+        {role === "client" && effectiveStatus(p) === "applications_closed" && (
+          <LinkButton to={`/client/projects/${p.id}/applicants`}>
+            Review applicants
+          </LinkButton>
+        )}
+      </div>
     </article>
   );
 }

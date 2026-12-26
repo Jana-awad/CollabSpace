@@ -23,8 +23,25 @@ export const projectsApi = {
     s?: AbortSignal,
   ) => get<Page<Project>>("/projects", params, s),
 
-  mine: (role: "client" | "freelancer", s?: AbortSignal) =>
-    get<Project[]>("/projects/mine", { role }, s),
+  // The mine endpoint is restricted to project owners. A freelancer's
+  // collaborations are the projects for their accepted proposals.
+  mine: async (
+    role: "client" | "freelancer",
+    s?: AbortSignal,
+    proposals?: Proposal[],
+  ): Promise<Project[]> => {
+    if (role === "client") return get<Project[]>("/projects/mine", { role }, s);
+    const rows = proposals ?? (await proposalsApi.mine(s));
+    return Promise.all(
+      rows
+        .filter((row) => row.status === "accepted")
+        .map(async (row) => ({
+          ...(await projectsApi.get(row.project_id, s)),
+          accepted_proposal: row,
+          my_proposal: row,
+        })),
+    );
+  },
 
   get: (id: number, s?: AbortSignal) =>
     get<Project>(`/projects/${id}`, undefined, s),

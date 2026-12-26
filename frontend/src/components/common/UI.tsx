@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
@@ -19,7 +20,7 @@ export function Logo() {
   return (
     <Link className="logo" to="/" aria-label="CollabSpace home">
       <Orbit size={29} />
-      collab<span>space.</span>
+      Collab<span>Space</span>
     </Link>
   );
 }
@@ -66,17 +67,20 @@ export function Button({
   children,
   onClick,
   disabled = false,
+  expanded,
   variant = "primary",
   type = "button",
 }: {
   children: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
+  expanded?: boolean;
   variant?: "primary" | "outline" | "danger";
   type?: "button" | "submit";
 }) {
   return (
     <button
+      aria-expanded={expanded}
       type={type}
       className={"button " + (variant === "primary" ? "" : variant)}
       onClick={onClick}
@@ -225,19 +229,18 @@ export function Avatar({
   > | null;
 }) {
   const url = safeUrl(user?.profile_image_url);
+  const [failed, setFailed] = useState<string>();
   const initials =
     `${user?.first_name?.trim()?.[0] ?? ""}${user?.last_name?.trim()?.[0] ?? ""}`.toUpperCase();
 
   return (
-    <span className="avatar" aria-label={fullName(user as PublicUser | null)}>
-      {url ? (
-        <img
-          src={url}
-          alt=""
-          onError={(e) => {
-            e.currentTarget.style.display = "none";
-          }}
-        />
+    <span
+      className="avatar"
+      role="img"
+      aria-label={fullName(user as PublicUser | null)}
+    >
+      {url && failed !== url ? (
+        <img src={url} alt="" onError={() => setFailed(url)} />
       ) : user ? (
         initials || "?"
       ) : (
@@ -254,18 +257,34 @@ export function Countdown({
   deadline: string;
   status: string;
 }) {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
+    if (status !== "open") return;
+    let timer: number;
+    const update = () => {
+      clearTimeout(timer);
+      const time = Date.now();
+      setNow(time);
+      const left = Date.parse(deadline) - time;
+      if (left > 0) timer = window.setTimeout(update, left % 1000 || 1000);
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [deadline, status]);
   const left = Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000));
   const text =
     status !== "open" || !left
       ? "Applications closed"
       : `${Math.floor(left / 86400)}d ${Math.floor(left / 3600) % 24}h ${Math.floor(left / 60) % 60}m ${left % 60}s`;
   return (
-    <span className="time" title={dateTime(deadline)}>
+    <span className="time" tabIndex={0}>
+      <span className="deadline-tip" aria-hidden="true">
+        {dateTime(deadline)}
+      </span>
       <Clock size={15} />
       <span
         aria-label={
@@ -280,17 +299,43 @@ export function Countdown({
   );
 }
 
-export function ScoreRing({ score }: { score: number | string }) {
-  const n = Math.max(0, Math.min(100, Number(score) || 0));
+export function ScoreRing({
+  score,
+  illustrative = false,
+}: {
+  score: number | string;
+  illustrative?: boolean;
+}) {
+  const reduce = useReducedMotion();
+  const n = Number(score);
+  if (
+    score == null ||
+    !String(score).trim() ||
+    !Number.isFinite(n) ||
+    n < 0 ||
+    n > 100
+  )
+    return <small>Score unavailable</small>;
   return (
     <div
       className="ring"
-      style={{
-        background: `conic-gradient(var(--accent) ${n}%, var(--border) 0)`,
-      }}
-      aria-label={`AI match score ${n} out of 100`}
+      role="img"
+      aria-label={`${illustrative ? "Illustrative" : "AI"} match score ${n} out of 100`}
     >
-      <b>{Math.round(n)}%</b>
+      <svg viewBox="0 0 100 100" fill="none" strokeWidth="7" aria-hidden="true">
+        <circle cx="50" cy="50" r="44" stroke="var(--border)" />
+        <motion.circle
+          cx="50"
+          cy="50"
+          r="44"
+          stroke="currentColor"
+          strokeLinecap="round"
+          initial={reduce ? false : { pathLength: 0 }}
+          animate={{ pathLength: n / 100 }}
+          transition={{ duration: reduce ? 0 : 0.85, ease: "easeOut" }}
+        />
+      </svg>
+      <b>{+n.toFixed(1)}%</b>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { Users, FolderKanban, Layers } from "lucide-react";
+import { useDeadlines } from "../../hooks/useDeadlines";
 import { useState, type FormEvent } from "react";
 import { adminApi } from "../../api/admin";
 import { useQuery } from "../../hooks/useQuery";
@@ -14,7 +16,13 @@ import {
   LinkButton,
   Submit,
 } from "../../components/common/UI";
-import { fullName, label, money, dateTime } from "../../utils/format";
+import {
+  effectiveStatus,
+  fullName,
+  label,
+  money,
+  dateTime,
+} from "../../utils/format";
 export function AdminDashboard() {
   const q = useQuery("admin-stats", (s) => adminApi.stats(s));
   return (
@@ -49,11 +57,20 @@ export function AdminDashboard() {
             "Maintain shared project and profile skills.",
           ],
         ].map(([path, title, desc]) => (
-          <article className="project" key={path}>
+          <article className="project admin-tool" key={path}>
+            <div className="mark">
+              {path === "users" ? (
+                <Users />
+              ) : path === "projects" ? (
+                <FolderKanban />
+              ) : (
+                <Layers />
+              )}
+            </div>
             <h3>{title}</h3>
             <p>{desc}</p>
             <LinkButton to={`/admin/${path}`} outline>
-              Open
+              Open {path}
             </LinkButton>
           </article>
         ))}
@@ -115,7 +132,12 @@ export function AdminUsers() {
         {(d) => (
           <>
             {d.items.length ? (
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-label="Users"
+              >
                 <table>
                   <thead>
                     <tr>
@@ -175,6 +197,12 @@ export function AdminProjects() {
           s,
         ),
     );
+  useDeadlines(
+    q.data?.items.map((project) => ({
+      ...project,
+      skills: [],
+    })),
+  );
   return (
     <>
       <Heading
@@ -225,10 +253,12 @@ export function AdminProjects() {
             {d.items.length ? (
               <div className="stack">
                 {d.items.map((p) => (
-                  <article className="project" key={p.id}>
+                  <article className="project catalog" key={p.id}>
                     <div className="spread">
                       <h3>{p.title}</h3>
-                      <Badge status={p.status} />
+                      <Badge
+                        status={effectiveStatus({ ...p, skills: [] })}
+                      />{" "}
                     </div>
                     <p>{p.description}</p>
                     <p>
@@ -375,7 +405,7 @@ export function AdminSkills() {
       <QueryView query={q}>
         {(rows) =>
           rows.length ? (
-            <div className="project">
+            <div className="project catalog">
               {rows.map((skill) => (
                 <div className="spread" key={skill.id}>
                   <strong>{skill.name}</strong>

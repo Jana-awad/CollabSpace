@@ -1,4 +1,11 @@
-import { NavLink, Outlet, useNavigate, useParams } from "react-router-dom";
+import {
+  NavLink,
+  Outlet,
+  useNavigate,
+  useParams,
+  useLocation,
+  Link,
+} from "react-router-dom";
 import {
   LayoutGrid,
   Search,
@@ -13,6 +20,8 @@ import {
   Users,
   Layers,
 } from "lucide-react";
+import { profileApi } from "../api/profiles";
+import { useQuery } from "../hooks/useQuery";
 import { useAuth } from "../context/AuthContext";
 import { useAction } from "../hooks/useAction";
 import { Avatar, Logo, ThemeToggle, Notice } from "../components/common/UI";
@@ -24,8 +33,16 @@ export default function WorkspaceLayout() {
     active = role!;
   const { user, logout } = useAuth();
   const nav = useNavigate();
+
   const action = useAction();
+  const { pathname } = useLocation();
+  const profile = useQuery(
+    "workspace-profile-" + user?.id + "-" + user?.updated_at,
+    (s) => profileApi.me(s),
+    !!user,
+  );
   if (!user) return null;
+  const identity = profile.data ?? user;
 
   const allowedRoles = user.role;
 
@@ -70,7 +87,10 @@ export default function WorkspaceLayout() {
             ["profile", "Profile", User],
           ];
   return (
-    <div className="shell">
+    <div className="shell" data-workspace={active}>
+      <a href="#workspace-content" className="skip">
+        Skip navigation
+      </a>
       <aside>
         <Logo />
         <div className="role">
@@ -130,11 +150,33 @@ export default function WorkspaceLayout() {
           </span>
           <div className="top-actions">
             <ThemeToggle />
-            <Avatar user={user} />
-            <span className="top-name">{fullName(user)}</span>
+            {active === "admin" ? (
+              <Avatar user={identity} />
+            ) : (
+              <Link
+                className="person identity"
+                to={"/" + active + "/profile"}
+                aria-label="Your profile"
+              >
+                <Avatar user={identity} />
+                <span className="top-name">{fullName(identity)}</span>
+              </Link>
+            )}
+            {active === "admin" && (
+              <span className="top-name">{fullName(identity)}</span>
+            )}
           </div>
         </div>
-        <div className="content">
+        <div
+          className="content"
+          id="workspace-content"
+          tabIndex={-1}
+          key={
+            pathname.startsWith("/" + active + "/messages")
+              ? active + "-messages"
+              : pathname
+          }
+        >
           <Outlet />
         </div>
       </main>
