@@ -1,0 +1,40 @@
+import { Router } from "express";
+
+import {
+  getDeliverables,
+  submitDeliverable,
+  resubmitWork,
+} from "./deliverables.controller.js";
+
+import {
+  requireAuth,
+  requireRoles,
+} from "../../middlewares/authMiddleware.js";
+
+const deliverableRoutes = Router();
+
+// Project participants can retrieve deliverables.
+deliverableRoutes.get(
+  "/projects/:id/deliverables",
+  requireAuth,
+  requireRoles("client", "freelancer"),
+  getDeliverables,
+);
+
+// Only freelancers can submit deliverables.
+deliverableRoutes.post(
+  "/projects/:id/deliverables",
+  requireAuth,
+  requireRoles("freelancer"),
+  submitDeliverable,
+);
+
+// Only freelancers can resubmit revised work.
+deliverableRoutes.patch(
+  "/deliverables/:id/resubmit",
+  requireAuth,
+  requireRoles("freelancer"),
+  resubmitWork,
+);
+
+export default deliverableRoutes;

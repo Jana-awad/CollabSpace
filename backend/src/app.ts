@@ -17,6 +17,7 @@ import matchingRoutes from "./modules/ai_matches/matchingRoutes.js";
 import { UPLOAD_DIRECTORY } from "./modules/uploads/uploadService.js";
 import adminRoutes from "./modules/admin/adminRoutes.js";
 import conversationRouter from "./modules/conversations/conversations.routes.js";
+import deliverableRoutes from "./modules/deliverables/deliverables.routes.js";
 const app = express();
 
 // Allowed origins
@@ -45,6 +46,8 @@ app.use(
 app.use(express.json());
 app.use(cookieParser());
 app.use("/api", matchingRoutes);
+// Deliverable submission and resubmission routes.
+app.use("/api", deliverableRoutes);
 
 app.use("/api/projects", projectRouter);
 
