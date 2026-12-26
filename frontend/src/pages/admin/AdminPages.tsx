@@ -197,7 +197,12 @@ export function AdminProjects() {
           s,
         ),
     );
-  useDeadlines(q.data?.items);
+  useDeadlines(
+    q.data?.items.map((project) => ({
+      ...project,
+      skills: [],
+    })),
+  );
   return (
     <>
       <Heading
@@ -248,10 +253,12 @@ export function AdminProjects() {
             {d.items.length ? (
               <div className="stack">
                 {d.items.map((p) => (
-                  <article className="project" key={p.id}>
+                  <article className="project catalog" key={p.id}>
                     <div className="spread">
                       <h3>{p.title}</h3>
-                      <Badge status={effectiveStatus(p)} />
+                      <Badge
+                        status={effectiveStatus({ ...p, skills: [] })}
+                      />{" "}
                     </div>
                     <p>{p.description}</p>
                     <p>
@@ -398,7 +405,7 @@ export function AdminSkills() {
       <QueryView query={q}>
         {(rows) =>
           rows.length ? (
-            <div className="project">
+            <div className="project catalog">
               {rows.map((skill) => (
                 <div className="spread" key={skill.id}>
                   <strong>{skill.name}</strong>
