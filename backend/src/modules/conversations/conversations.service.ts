@@ -1,5 +1,6 @@
 import { db } from "../../config/database.js";
 import { AppError } from "../../errors/AppError.js";
+import type { PoolClient } from "pg";
 
 type ChatRole = "client" | "freelancer";
 
@@ -118,7 +119,7 @@ export async function createConversation(
       throw new AppError(400, "SELF_CHAT", "You cannot chat with yourself.");
     }
 
-    // Only the project owner or the freelancer can create it.
+    // Only conversation participants can create it.
     const isClient = userId === clientId && roles.includes("client");
 
     const isFreelancer =
@@ -182,4 +183,142 @@ export async function createConversation(
   } finally {
     client.release();
   }
+}
+
+// ==========================================
+// CS-102: Check conversation participation
+// ==========================================
+
+async function withConversationParticipant<T>(
+  conversationId: number,
+  userId: number,
+  action: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  validateId(conversationId);
+
+  const client = await db.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // Find the conversation and its participants.
+    const result = await client.query(
+      `SELECT client_id, freelancer_id
+       FROM conversations
+       WHERE id = $1
+       FOR SHARE`,
+      [conversationId],
+    );
+
+    const conversation = result.rows[0];
+
+    if (!conversation) {
+      throw new AppError(404, "NOT_FOUND", "Conversation not found.");
+    }
+
+    // Prevent unauthorized access.
+    if (
+      conversation.client_id !== userId &&
+      conversation.freelancer_id !== userId
+    ) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "You are not a conversation participant.",
+      );
+    }
+
+    // Execute the requested message operation.
+    const resultData = await action(client);
+
+    await client.query("COMMIT");
+
+    return resultData;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+// ==========================================
+// CS-102: Retrieve message history
+// ==========================================
+
+export async function listMessages(conversationId: number, userId: number) {
+  return withConversationParticipant(conversationId, userId, async (client) => {
+    const result = await client.query(
+      `SELECT *
+         FROM messages
+         WHERE conversation_id = $1
+         ORDER BY sent_at ASC, id ASC`,
+      [conversationId],
+    );
+
+    return result.rows;
+  });
+}
+
+// ==========================================
+// CS-102: Send a message
+// ==========================================
+
+export async function sendMessage(
+  conversationId: number,
+  userId: number,
+  content: unknown,
+) {
+  // Validate message content.
+  if (
+    typeof content !== "string" ||
+    !content.trim() ||
+    content.includes("\0")
+  ) {
+    throw new AppError(
+      400,
+      "INVALID_MESSAGE",
+      "Valid message content is required.",
+    );
+  }
+
+  return withConversationParticipant(conversationId, userId, async (client) => {
+    // The sender ID comes from the authenticated user.
+    const result = await client.query(
+      `INSERT INTO messages (
+           conversation_id,
+           sender_id,
+           content
+         )
+         VALUES ($1, $2, $3)
+         RETURNING *`,
+      [conversationId, userId, content.trim()],
+    );
+
+    return result.rows[0];
+  });
+}
+
+// ==========================================
+// CS-102: Mark received messages as read
+// ==========================================
+
+export async function markMessagesAsRead(
+  conversationId: number,
+  userId: number,
+) {
+  return withConversationParticipant(conversationId, userId, async (client) => {
+    const result = await client.query(
+      `UPDATE messages
+         SET is_read = true
+         WHERE conversation_id = $1
+           AND sender_id <> $2
+           AND is_read = false`,
+      [conversationId, userId],
+    );
+
+    return {
+      updated_count: result.rowCount ?? 0,
+    };
+  });
 }
