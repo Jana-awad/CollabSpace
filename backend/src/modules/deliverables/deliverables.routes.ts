@@ -4,6 +4,8 @@ import {
   getDeliverables,
   submitDeliverable,
   resubmitWork,
+  reviewWork,
+  completeCollaboration,
 } from "./deliverables.controller.js";
 
 import {
@@ -36,5 +38,23 @@ deliverableRoutes.patch(
   requireRoles("freelancer"),
   resubmitWork,
 );
+
+
+// CS-104: Review a deliverable.
+deliverableRoutes.patch(
+  "/deliverables/:id/review",
+  requireAuth,
+  requireRoles("client"),
+  reviewWork,
+);
+
+// CS-104: Complete a project.
+deliverableRoutes.post(
+  "/projects/:id/complete",
+  requireAuth,
+  requireRoles("client"),
+  completeCollaboration,
+);
+
 
 export default deliverableRoutes;
