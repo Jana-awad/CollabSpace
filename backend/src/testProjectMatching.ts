@@ -187,6 +187,146 @@ async function runTests() {
 
   console.log("PASS: AI provider failure handled");
 
+
+    // CS-66: Test the minimum and maximum valid scores.
+  const boundaryMatches = await generateProjectMatches(
+    profile,
+    projects,
+    async () => ({
+      matches: [
+        {
+          ...validResponse.matches[0],
+          match_score: 0,
+        },
+        {
+          ...validResponse.matches[1],
+          match_score: 100,
+        },
+      ],
+    }),
+  );
+
+  assert.deepEqual(
+    boundaryMatches.map((match) => match.match_score),
+    [100, 0],
+  );
+
+  console.log("PASS: Scores 0 and 100 accepted");
+
+  // Reject scores outside the allowed range or incorrect types.
+  for (const invalidScore of [-1, 101, "95", null]) {
+    await assert.rejects(
+      () =>
+        generateProjectMatches(
+          profile,
+          projects,
+          async () => ({
+            matches: [
+              {
+                ...validResponse.matches[0],
+                match_score: invalidScore,
+              },
+              validResponse.matches[1],
+            ],
+          }),
+        ),
+      { code: "INVALID_AI_RESPONSE" },
+    );
+  }
+
+  console.log("PASS: Invalid score boundaries and types rejected");
+
+  // Reject blank explanations.
+  await assert.rejects(
+    () =>
+      generateProjectMatches(profile, projects, async () => ({
+        matches: [
+          {
+            ...validResponse.matches[0],
+            explanation: "   ",
+          },
+          validResponse.matches[1],
+        ],
+      })),
+    { code: "INVALID_AI_RESPONSE" },
+  );
+
+  console.log("PASS: Empty explanation rejected");
+
+  // Reject duplicate project IDs.
+  await assert.rejects(
+    () =>
+      generateProjectMatches(profile, projects, async () => ({
+        matches: [
+          validResponse.matches[0],
+          validResponse.matches[0],
+        ],
+      })),
+    { code: "INVALID_AI_MATCHES" },
+  );
+
+  console.log("PASS: Duplicate project IDs rejected");
+
+  // Reject AI responses that omit eligible projects.
+  await assert.rejects(
+    () =>
+      generateProjectMatches(profile, projects, async () => ({
+        matches: [validResponse.matches[0]],
+      })),
+    { code: "INVALID_AI_MATCHES" },
+  );
+
+  console.log("PASS: Missing project rejected");
+
+  // Reject an incorrect AI response structure.
+  await assert.rejects(
+    () =>
+      generateProjectMatches(profile, projects, async () => ({
+        recommendations: [],
+      })),
+    { code: "INVALID_AI_RESPONSE" },
+  );
+
+  console.log("PASS: Invalid AI response structure rejected");
+
+  // Simulate a failure while parsing invalid AI JSON.
+  await assert.rejects(
+    () =>
+      generateProjectMatches(profile, projects, async () => {
+        throw new SyntaxError("Invalid JSON");
+      }),
+    { code: "AI_UNAVAILABLE" },
+  );
+
+  console.log("PASS: Malformed AI JSON failure handled");
+
+  // Reject invalid freelancer profile IDs.
+  await assert.rejects(
+    () =>
+      generateProjectMatches(
+        { ...profile, id: 0 },
+        projects,
+        async () => validResponse,
+      ),
+    { code: "INVALID_PROFILE_ID" },
+  );
+
+  console.log("PASS: Invalid profile ID rejected");
+
+  // Test when every supplied project is ineligible.
+  const noEligibleMatches = await generateProjectMatches(
+    profile,
+    projects.slice(2),
+    async () => {
+      throw new Error("AI should not be called.");
+    },
+  );
+
+  assert.deepEqual(noEligibleMatches, []);
+
+  console.log("PASS: No AI request for ineligible projects");
+
+
   console.log("All project matching tests passed.");
 }
 
