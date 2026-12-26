@@ -300,6 +300,7 @@ td {
   margin-top: 6px;
   font-size: 13px;
   opacity: 1;
+  color: inherit;
 }
 .thread-scroll {
   background: var(--bg);
