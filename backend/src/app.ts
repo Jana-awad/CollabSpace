@@ -16,6 +16,7 @@ import uploadRoutes from "./modules/uploads/uploadRoutes.js";
 import matchingRoutes from "./modules/ai_matches/matchingRoutes.js";
 import { UPLOAD_DIRECTORY } from "./modules/uploads/uploadService.js";
 import adminRoutes from "./modules/admin/adminRoutes.js";
+import conversationRouter from "./modules/conversations/conversations.routes.js";
 const app = express();
 
 // Allowed origins
@@ -51,6 +52,7 @@ app.use("/api/projects", projectRouter);
 app.use("/api/projects", projectRouter);
 
 app.use("/api/proposals", proposalRouter);
+app.use("/api/conversations", conversationRouter);
 // Authentication routes
 app.use("/api/auth", authRoutes);
 
