@@ -174,16 +174,69 @@ function DeliveryCard({
   refresh: () => void;
   resubmit: () => void;
 }) {
-  const a = useAction(),
-    [revision, setRevision] = useState(false),
-    [feedback, setFeedback] = useState("");
+  const a = useAction();
+
+  const [revision, setRevision] = useState(false);
+  const [feedback, setFeedback] = useState("");
+
+  // Only submitted work can be reviewed by the client.
+  const reviewAvailable = canReview && d.status === "submitted";
+
+  // Approve the deliverable.
+  async function approveWork() {
+    if (!reviewAvailable || a.busy) return;
+
+    if (!window.confirm("Approve this deliverable?")) {
+      return;
+    }
+
+    const result = await a.run(
+      () => deliveryApi.approve(d.id),
+      "Deliverable approved successfully.",
+    );
+
+    if (result) {
+      setRevision(false);
+      setFeedback("");
+      refresh();
+    }
+  }
+
+  // Request revisions with required feedback.
+  async function requestRevision(e: FormEvent) {
+    e.preventDefault();
+
+    if (!reviewAvailable || a.busy) return;
+
+    const cleanFeedback = feedback.trim();
+
+    if (!cleanFeedback) {
+      a.setError("Revision feedback is required.");
+      return;
+    }
+
+    const result = await a.run(
+      () => deliveryApi.revise(d.id, cleanFeedback),
+      "Revision request sent successfully.",
+    );
+
+    // Close the form only after a successful request.
+    if (result) {
+      setRevision(false);
+      setFeedback("");
+      refresh();
+    }
+  }
+
   return (
     <article className="project delivery">
       <div className="spread">
         <h3>{d.title}</h3>
         <Badge status={d.status} />
       </div>
+
       <p className="preserve">{d.description || "No description."}</p>
+
       <div className="actions">
         {safeUrl(d.file_url) && (
           <a
@@ -195,6 +248,7 @@ function DeliveryCard({
             Open file
           </a>
         )}
+
         {safeUrl(d.submission_url) && (
           <a
             className="button outline"
@@ -206,74 +260,75 @@ function DeliveryCard({
           </a>
         )}
       </div>
+
       <small>
         Submitted {dateTime(d.submitted_at)} · Reviewed{" "}
         {dateTime(d.reviewed_at)}
       </small>
+
       {d.revision_feedback && (
         <div className="hint">Revision feedback: {d.revision_feedback}</div>
       )}
-      <Notice error={a.error} />
-      {canReview && d.status === "submitted" && (
+
+      <Notice error={a.error} success={a.success} />
+
+      {reviewAvailable && !revision && (
         <div className="actions">
-          <Button
-            disabled={a.busy}
-            onClick={() => {
-              if (window.confirm("Approve this deliverable?"))
-                void a.run(async () => {
-                  await deliveryApi.approve(d.id);
-                  refresh();
-                });
-            }}
-          >
+          <Button disabled={a.busy} onClick={() => void approveWork()}>
             Approve
           </Button>
+
           <Button
             variant="outline"
             disabled={a.busy}
-            onClick={() => setRevision((v) => !v)}
+            onClick={() => {
+              a.setError("");
+              setRevision(true);
+            }}
           >
             Request revision
           </Button>
         </div>
       )}
-      {revision && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!feedback.trim()) {
-              a.setError("Revision feedback is required.");
-              return;
-            }
-            void a.run(async () => {
-              await deliveryApi.revise(d.id, feedback.trim());
-              setRevision(false);
-              refresh();
-            });
-          }}
-        >
+
+      {reviewAvailable && revision && (
+        <form onSubmit={requestRevision} noValidate>
           <label>
             Revision feedback
             <textarea
               required
+              disabled={a.busy}
               value={feedback}
+              placeholder="Explain what needs to be improved."
               onChange={(e) => setFeedback(e.target.value)}
             />
           </label>
+
           <div className="actions">
             <Submit busy={a.busy}>Send revision request</Submit>
-            <Button variant="outline" onClick={() => setRevision(false)}>
+
+            <Button
+              variant="outline"
+              disabled={a.busy}
+              onClick={() => {
+                setRevision(false);
+                setFeedback("");
+                a.setError("");
+              }}
+            >
               Cancel
             </Button>
           </div>
         </form>
       )}
+
       {canResubmit && d.status === "revision_requested" && (
         <Button onClick={resubmit}>Resubmit work</Button>
       )}
     </article>
   );
 }
+
 function ReviewForm({
   project,
   revieweeId,
@@ -371,8 +426,10 @@ function WorkspaceContent({
 
   const freelancer = p.accepted_proposal?.freelancer_id;
 
-  // Only the correct project participants can use the workspace.
-  const client = role === "client" && Boolean(user && p.client_id === user.id);
+  // Only the project owner with a hired freelancer
+  // can access the client collaboration workspace.
+  const client =
+    role === "client" && Boolean(user && freelancer && p.client_id === user.id);
 
   const hired =
     role === "freelancer" && Boolean(user && freelancer === user.id);
@@ -380,18 +437,57 @@ function WorkspaceContent({
   const inProgress = p.status === "in_progress";
   const finished = p.status === "completed";
 
-  // Reload the freelancer's deliverables every 30 seconds
-  // to display updated statuses and revision feedback.
+  // Refresh deliverables every 30 seconds for both
+  // the client and hired freelancer during active work.
   const q = useQuery(
     `deliverables-${role}-${user?.id}-${p.id}`,
     (s) => deliveryApi.list(p.id, s),
     (client || hired) && (inProgress || finished),
-    hired && inProgress ? 30000 : 0,
+    (client || hired) && inProgress ? 30000 : 0,
   );
 
   const [edit, setEdit] = useState<Deliverable | "new" | null>(null);
 
   const [deliveryMessage, setDeliveryMessage] = useState("");
+
+  // Keep project completion feedback separate from chat actions.
+  const completion = useAction();
+
+  // A project can be completed only when all work is approved.
+  function canCompleteProject(items: Deliverable[]) {
+    return (
+      client &&
+      inProgress &&
+      Boolean(freelancer) &&
+      !q.error &&
+      items.length > 0 &&
+      items.every(
+        (item) =>
+          item.status === "approved" && item.freelancer_id === freelancer,
+      )
+    );
+  }
+
+  // Complete the collaboration.
+  async function finishProject(items: Deliverable[]) {
+    if (completion.busy || !canCompleteProject(items)) {
+      return;
+    }
+
+    if (!window.confirm("Mark this project as completed?")) {
+      return;
+    }
+
+    const result = await completion.run(
+      () => projectsApi.complete(p.id),
+      "Project completed successfully.",
+    );
+
+    if (result) {
+      refreshProject();
+      q.refresh();
+    }
+  }
 
   if ((!client && !hired) || (!inProgress && !finished))
     return (
@@ -449,7 +545,7 @@ function WorkspaceContent({
       <div className="spread">
         <h2>Deliverables</h2>
 
-        {hired && (
+        {(client || hired) && (
           <div className="actions">
             <Button
               variant="outline"
@@ -461,7 +557,7 @@ function WorkspaceContent({
               Refresh
             </Button>
 
-            {inProgress && (
+            {hired && inProgress && (
               <Button
                 disabled={edit !== null}
                 onClick={() => {
@@ -477,6 +573,10 @@ function WorkspaceContent({
       </div>
 
       <Notice success={deliveryMessage} />
+
+      {client && (
+        <Notice error={completion.error} success={completion.success} />
+      )}
 
       {edit && hired && inProgress && (
         <DeliveryForm
@@ -513,7 +613,9 @@ function WorkspaceContent({
                   <DeliveryCard
                     key={d.id}
                     d={d}
-                    canReview={client && inProgress}
+                    canReview={
+                      client && inProgress && d.freelancer_id === freelancer
+                    }
                     canResubmit={
                       hired &&
                       inProgress &&
@@ -522,7 +624,6 @@ function WorkspaceContent({
                     }
                     refresh={() => {
                       q.refresh();
-                      refreshProject();
                     }}
                     resubmit={() => {
                       setDeliveryMessage("");
@@ -534,28 +635,28 @@ function WorkspaceContent({
             ) : (
               <Empty title="No deliverables submitted" />
             )}
+
             {client && inProgress && (
               <div className="project">
                 <h3>Complete project</h3>
+
                 <p>
-                  Approve all submitted deliverables before completing the
-                  project.
+                  {q.error
+                    ? "Refresh the deliverables before completing the project."
+                    : items.length === 0
+                      ? "At least one deliverable must be submitted."
+                      : canCompleteProject(items)
+                        ? "All deliverables are approved. You can complete the project."
+                        : "Approve all deliverables before completing the project."}
                 </p>
+
                 <Button
-                  disabled={
-                    a.busy ||
-                    !items.length ||
-                    items.some((d) => d.status !== "approved")
-                  }
-                  onClick={() => {
-                    if (window.confirm("Mark this project as completed?"))
-                      void a.run(async () => {
-                        await projectsApi.complete(p.id);
-                        refreshProject();
-                      }, "Project completed.");
-                  }}
+                  disabled={completion.busy || !canCompleteProject(items)}
+                  onClick={() => void finishProject(items)}
                 >
-                  Complete project
+                  {completion.busy
+                    ? "Completing project..."
+                    : "Complete project"}
                 </Button>
               </div>
             )}
@@ -609,7 +710,8 @@ export default function Workspace() {
       };
     },
     Boolean(user && id && role),
-    role === "freelancer" ? 30000 : 0,
+
+    role === "client" || role === "freelancer" ? 30000 : 0,
   );
 
   return (
