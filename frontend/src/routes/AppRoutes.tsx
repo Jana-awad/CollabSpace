@@ -93,7 +93,7 @@ function StatusPage({
 }
 
 function Protected() {
-  const { user, loading, error, refresh } = useAuth();
+  const { user, loading, error, refresh, signedOut } = useAuth();
   const { role } = useParams();
 
   const location = useLocation();
@@ -114,7 +114,9 @@ function Protected() {
       </div>
     );
   }
-
+  if (!user && signedOut) {
+    return <Navigate to="/" replace />;
+  }
   if (!user && error) {
     return (
       <div className="access">
