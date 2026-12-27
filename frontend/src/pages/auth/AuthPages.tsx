@@ -44,7 +44,11 @@ function AuthFrame({
         <div className="auth-art">
           <OrbitScene compact />
           <h2>Work in Orbit.</h2>
-          <p>Where talent meets opportunity. Where ideas become reality.</p>
+          <p>
+            Where talent meets opportunity.
+            <br />
+            Where ideas become reality.
+          </p>
         </div>
         <section className="project">
           {step && (
@@ -275,6 +279,9 @@ export function Login() {
   // Display the normal sign-in form before requesting an OTP.
   return (
     <AuthFrame step="password" title="Welcome back.">
+      <Link to="/" className="back-home">
+        ← Back to home
+      </Link>
       <p>Sign in to your CollabSpace workspace.</p>
 
       <form onSubmit={submit}>
@@ -391,6 +398,9 @@ export function Register() {
 
   return (
     <AuthFrame title="Create your account.">
+      <Link to="/" className="back-home">
+        ← Back to home
+      </Link>
       <form onSubmit={submit}>
         <div className="form-grid">
           <label>

@@ -31,7 +31,7 @@ import { fullName, label, roleHome } from "../utils/format";
 export default function WorkspaceLayout() {
   const { role } = useParams<{ role: Role }>(),
     active = role!;
-  const { user, logout } = useAuth();
+  const { user, logout, signedOut } = useAuth();
   const nav = useNavigate();
 
   const action = useAction();
@@ -127,15 +127,10 @@ export default function WorkspaceLayout() {
         <button
           className="logout"
           disabled={action.busy}
-          onClick={() =>
-            void action.run(async () => {
-              await logout();
-              window.location.replace("/");
-            })
-          }
+          onClick={() => void action.run(logout)}
         >
           <LogOut size={18} />
-          Sign out
+          {action.busy ? "Signing out..." : "Sign out"}
         </button>
       </aside>
       <main>

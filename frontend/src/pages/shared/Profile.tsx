@@ -29,7 +29,6 @@ import type {
   Skill,
   Proficiency,
   Availability,
-  Role,
   UserInfo,
   PublicUser,
 } from "../../types";
@@ -668,7 +667,7 @@ function ReviewsList({ profile }: { profile: ProfileDetails }) {
 }
 
 export function MyProfile() {
-  const { user } = useAuth();
+  const { role } = useParams();
 
   // Retrieve the authenticated user's profile
   const q = useQuery("my-profile", (s) => profileApi.me(s));
@@ -686,8 +685,6 @@ export function MyProfile() {
 
   const a = useAction();
 
-  const other: Role = user?.role.includes("client") ? "freelancer" : "client";
-
   const roleSwitchAvailable = false;
 
   return (
@@ -704,9 +701,9 @@ export function MyProfile() {
             <ProfileForm key={p.id} profile={p} />
 
             {/* Enable another role */}
-            {user?.role.length === 1 && !user.role.includes("admin") && (
+            {role === "freelancer" && p.role.length === 1 && (
               <div className="project">
-                <h3>Enable {other} workspace</h3>
+                <h3>Enable client workspace</h3>
 
                 <p>
                   Adding a role after registration is currently unavailable. You
@@ -726,7 +723,7 @@ export function MyProfile() {
                     })
                   }
                 >
-                  Enable {other}
+                  Enable client
                 </Button>
               </div>
             )}

@@ -25,6 +25,7 @@ interface AuthState {
   user: UserInfo | null;
   loading: boolean;
   error: string;
+  signedOut: boolean;
   // allows the login page to receive the correctly normalized user.
   setSession: (s: SessionUpdate, fallbackEmail?: string) => UserInfo | null;
   refresh: () => Promise<void>;
@@ -81,13 +82,9 @@ function buildUserFromSession(
   const profileId = Number(claims.sub);
 
   // The account ID comes from its own JWT claim.
-  const accountId = Number(
-    claims.accountId ?? claims.account_id,
-  );
+  const accountId = Number(claims.accountId ?? claims.account_id);
 
-  const tokenRoles = normalizeRoles(
-    claims.roles ?? claims.role,
-  );
+  const tokenRoles = normalizeRoles(claims.roles ?? claims.role);
 
   // Reject incomplete or invalid session identity.
   if (
@@ -104,10 +101,7 @@ function buildUserFromSession(
 
   // Profile updates already use the frontend UserInfo format.
   if (rawUser && "id" in rawUser) {
-    if (
-      rawUser.id !== profileId ||
-      rawUser.account_id !== accountId
-    ) {
+    if (rawUser.id !== profileId || rawUser.account_id !== accountId) {
       return null;
     }
 
@@ -119,18 +113,14 @@ function buildUserFromSession(
 
   // Check that the authentication response matches the JWT identity.
   if (
-    (rawUser?.profileId !== undefined &&
-      rawUser.profileId !== profileId) ||
-    (rawUser?.accountId !== undefined &&
-      rawUser.accountId !== accountId)
+    (rawUser?.profileId !== undefined && rawUser.profileId !== profileId) ||
+    (rawUser?.accountId !== undefined && rawUser.accountId !== accountId)
   ) {
     return null;
   }
 
   // Normalize either roles or the older role field.
-  const roles = normalizeRoles(
-    rawUser?.roles ?? rawUser?.role ?? tokenRoles,
-  );
+  const roles = normalizeRoles(rawUser?.roles ?? rawUser?.role ?? tokenRoles);
 
   // The response must not introduce roles absent from the JWT.
   if (
@@ -142,9 +132,7 @@ function buildUserFromSession(
 
   const parsedName = splitFullName(
     rawUser?.fullName ??
-      (typeof claims.fullName === "string"
-        ? claims.fullName
-        : undefined),
+      (typeof claims.fullName === "string" ? claims.fullName : undefined),
   );
 
   const now = new Date().toISOString();
@@ -157,14 +145,10 @@ function buildUserFromSession(
 
     email:
       rawUser?.email ||
-      (typeof claims.email === "string"
-        ? claims.email
-        : fallbackEmail),
+      (typeof claims.email === "string" ? claims.email : fallbackEmail),
 
     role: roles,
-    is_verified:
-      rawUser?.emailVerified ??
-      (claims.emailVerified === true),
+    is_verified: rawUser?.emailVerified ?? claims.emailVerified === true,
 
     // Full profile details are loaded separately.
     profile_image_url: null,
@@ -181,33 +165,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
+  const [signedOut, setSignedOut] = useState(false);
   const refresh = useCallback(async () => {
-  setLoading(true);
-  setError("");
+    setLoading(true);
+    setError("");
 
-  try {
-    const session = await authApi.refresh();
+    try {
+      const session = await authApi.refresh();
 
-    const nextUser = buildUserFromSession(session);
+      const nextUser = buildUserFromSession(session);
 
-    if (!nextUser) {
-      throw new Error("Invalid session information.");
+      if (!nextUser) {
+        throw new Error("Invalid session information.");
+      }
+
+      setUser(nextUser);
+    } catch (error) {
+      setAccessToken(null);
+      setUser(null);
+
+      // A missing session is normal when the visitor is signed out.
+      if (!isUnauthorized(error)) {
+        setError(errorMessage(error));
+      }
+    } finally {
+      setLoading(false);
     }
-
-    setUser(nextUser);
-  } catch (error) {
-    setAccessToken(null);
-    setUser(null);
-
-    // A missing session is normal when the visitor is signed out.
-    if (!isUnauthorized(error)) {
-      setError(errorMessage(error));
-    }
-  } finally {
-    setLoading(false);
-  }
-}, []);
+  }, []);
 
   useEffect(() => {
     void refresh();
@@ -221,34 +205,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("collabspace:session-expired", expire);
   }, [refresh]);
 
- const setSession = (
-  s: SessionUpdate,
-  fallbackEmail?: string,
-): UserInfo | null => {
-  const nextUser = buildUserFromSession(s, fallbackEmail);
+  const setSession = (
+    s: SessionUpdate,
+    fallbackEmail?: string,
+  ): UserInfo | null => {
+    const nextUser = buildUserFromSession(s, fallbackEmail);
 
-  // Do not establish a session if identity information is invalid.
-  if (!nextUser) {
-    setAccessToken(null);
-    setUser(null);
-    setError("Invalid session information. Please sign in again.");
-    return null;
-  }
+    // Do not establish a session if identity information is invalid.
+    if (!nextUser) {
+      setAccessToken(null);
+      setUser(null);
+      setError("Invalid session information. Please sign in again.");
+      return null;
+    }
 
-  if (s.accessToken) {
-    setAccessToken(s.accessToken);
-  }
+    if (s.accessToken) {
+      setAccessToken(s.accessToken);
+    }
 
-  setUser(nextUser);
-  setError("");
-
-  return nextUser;
-};
+    setUser(nextUser);
+    setError("");
+    setSignedOut(false);
+    return nextUser;
+  };
 
   const logout = async () => {
     try {
       await authApi.logout();
     } finally {
+      setSignedOut(true);
       setAccessToken(null);
       setUser(null);
       setError("");
@@ -257,7 +242,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, error, setSession, refresh, logout }}
+      value={{ user, loading, error, signedOut, setSession, refresh, logout }}
     >
       {children}
     </AuthContext.Provider>
