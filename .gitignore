@@ -10,6 +10,13 @@ node_modules/
 dist/
 build/
 
+
+# Ignore user-uploaded files
+backend/uploads/*
+
+# Keep demonstration images
+!backend/uploads/demo/
+!backend/uploads/demo/**
 # Logs
 *.log
 

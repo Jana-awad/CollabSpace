@@ -52,6 +52,20 @@ Marketplace users can hold both client and freelancer roles within a single acco
 - `docker-compose.yml` — Container configuration.
 - `.env.example` — Environment variables template.
 
+## Database Migration Order
+
+1. Start PostgreSQL using Docker Compose.
+2. The init.sql file initializes a new database automatically.
+3. Apply database/auth_migration.sql to prepare authentication
+   tables and login OTP support.
+4. Apply the skills migration when required.
+5. Import seed data after the required schema migrations.
+
+The authentication migration can be executed again without
+accessing previously removed columns.
+
+Do not delete the existing database volume when applying migrations.
+
 ## Git Workflow
 
 - `main` — Stable project versions.
