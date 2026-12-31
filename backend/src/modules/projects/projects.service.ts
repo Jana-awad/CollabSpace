@@ -292,13 +292,35 @@ export async function listMyProjects(clientId: number) {
 // 3. GET PROJECT BY ID
 // ==============================
 
-export async function getProjectById(projectId: number) {
+export async function getProjectById(
+  projectId: number,
+  profileId: number,
+  roles: string[],
+) {
   await closeExpiredProjects();
 
   const result = await db.query(
     `${projectSelect}
-     WHERE p.id = $1`,
-    [projectId],
+     WHERE p.id = $1
+       AND (
+         ('client' = ANY($3::text[]) AND p.client_id = $2)
+         OR (
+           'freelancer' = ANY($3::text[])
+           AND (
+             (
+               p.status = 'open'
+               AND p.application_deadline > statement_timestamp()
+             )
+             OR EXISTS (
+               SELECT 1
+               FROM proposals pr
+               WHERE pr.project_id = p.id
+                 AND pr.freelancer_id = $2
+             )
+           )
+         )
+       )`,
+    [projectId, profileId, roles],
   );
 
   return result.rows[0] ?? null;
@@ -532,6 +554,64 @@ export async function updateProject(
   }
 }
 
+export async function closeProjectApplications(
+  projectId: number,
+  clientId: number,
+) {
+  const client = await db.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const result = await client.query(
+      `SELECT id, client_id, status,
+              application_deadline > clock_timestamp() AS applications_open
+       FROM projects
+       WHERE id = $1
+       FOR UPDATE`,
+      [projectId],
+    );
+    const project = result.rows[0];
+
+    if (!project || project.client_id !== clientId) {
+      throw new ProjectServiceError("Project not found.", 404);
+    }
+
+    if (
+      project.status !== "open" ||
+      !project.applications_open
+    ) {
+      throw new ProjectServiceError(
+        "Applications are already closed for this project.",
+        409,
+      );
+    }
+
+    await client.query(
+      `UPDATE projects
+       SET status = 'applications_closed',
+           updated_at = NOW()
+       WHERE id = $1
+      `,
+      [projectId],
+    );
+
+    const fullProject = await client.query(
+      `${projectSelect}
+       WHERE p.id = $1`,
+      [projectId],
+    );
+
+    await client.query("COMMIT");
+    return fullProject.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 // ==============================
 // 6. DELETE PROJECT
 // ==============================
@@ -628,7 +708,8 @@ export async function cancelProjectWithoutHiring(
     // Find and lock the project
     const result = await client.query(
       `SELECT *,
-              application_deadline <= clock_timestamp()
+              (status = 'applications_closed'
+                OR application_deadline <= clock_timestamp())
               AS applications_closed
        FROM projects
        WHERE id = $1

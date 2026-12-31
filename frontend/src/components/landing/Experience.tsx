@@ -100,7 +100,7 @@ const stages = [
   [
     Send,
     "Apply",
-    "Freelancers propose a price and timeline, with a cover letter explaining their approach.",
+    "Freelancers propose a price and timeline, with a proposal message explaining their approach.",
   ],
   [
     Sparkles,

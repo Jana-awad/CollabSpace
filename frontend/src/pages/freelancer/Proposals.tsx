@@ -5,6 +5,7 @@ import { proposalsApi } from "../../api/projects";
 import { chatApi } from "../../api/collaboration";
 import { useQuery } from "../../hooks/useQuery";
 import { useAction } from "../../hooks/useAction";
+import { useConfirm } from "../../context/ConfirmContext";
 import {
   Heading,
   QueryView,
@@ -18,6 +19,7 @@ import { money, dateTime } from "../../utils/format";
 export default function Proposals() {
   const q = useQuery("my-proposals", (s) => proposalsApi.mine(s)),
     a = useAction(),
+    confirm = useConfirm(),
     nav = useNavigate(),
     [status, setStatus] = useState("all");
   return (
@@ -55,7 +57,10 @@ export default function Proposals() {
                     </strong>{" "}
                     · {p.estimated_duration_days} days
                   </p>
-                  <p className="preserve">{p.cover_letter}</p>
+                  <div>
+                    <strong>Proposal message</strong>
+                    <p className="preserve">{p.cover_letter}</p>
+                  </div>
                   <small>Submitted {dateTime(p.submitted_at)}</small>
                   <div className="actions">
                     <LinkButton
@@ -68,8 +73,15 @@ export default function Proposals() {
                       <Button
                         variant="danger"
                         disabled={a.busy}
-                        onClick={() => {
-                          if (window.confirm("Withdraw this proposal?"))
+                        onClick={async () => {
+                          const accepted = await confirm({
+                            title: "Withdraw this proposal?",
+                            message:
+                              "You will no longer be considered for this project.",
+                            confirmLabel: "Withdraw proposal",
+                            danger: true,
+                          });
+                          if (accepted)
                             void a.run(async () => {
                               await proposalsApi.withdraw(p.id);
                               q.refresh();

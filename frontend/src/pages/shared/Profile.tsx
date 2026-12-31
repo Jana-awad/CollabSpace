@@ -9,6 +9,7 @@ import { profileApi, type ProfileInput } from "../../api/profiles";
 import { useAuth } from "../../context/AuthContext";
 import { useQuery } from "../../hooks/useQuery";
 import { useAction } from "../../hooks/useAction";
+import { useConfirm } from "../../context/ConfirmContext";
 import {
   Avatar,
   Badge,
@@ -189,6 +190,7 @@ function Portfolio({
 }) {
   const [editing, setEditing] = useState<PortfolioItem | "new" | null>(null),
     a = useAction();
+  const confirm = useConfirm();
   return (
     <>
       <div className="spread">
@@ -229,8 +231,14 @@ function Portfolio({
                     <Button
                       variant="danger"
                       disabled={a.busy || !!editing}
-                      onClick={() => {
-                        if (window.confirm("Remove this portfolio item?"))
+                      onClick={async () => {
+                        const accepted = await confirm({
+                          title: "Delete this portfolio item?",
+                          message: "This action cannot be undone.",
+                          confirmLabel: "Delete item",
+                          danger: true,
+                        });
+                        if (accepted)
                           void a.run(async () => {
                             await profileApi.portfolios.delete(p.id);
                             refresh?.();
