@@ -454,9 +454,13 @@ export function Opportunities() {
             </p>
           </div>
           {!user ? (
-            <LinkButton to="/freelancer/discover">
+            <Link
+              className="button"
+              to="/login"
+              state={{ destination: "/freelancer/discover", search: "" }}
+            >
               Sign in to browse <ArrowRight size={18} />
-            </LinkButton>
+            </Link>
           ) : user.role.includes("client") ? (
             <LinkButton to="/client/projects/new">Post a project</LinkButton>
           ) : null}

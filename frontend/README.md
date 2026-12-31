@@ -13,7 +13,7 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-Open http://localhost:5174. The default API location is http://localhost:5001/api. Edit `.env` if your backend uses a different address, then restart Vite. Do not put secrets in VITE_ variables: they are bundled into browser JavaScript.
+Open http://localhost:5174. During development, the default API location is http://localhost:5001/api. Production builds default to the same-origin `/api` path; configure `VITE_API_BASE_URL` when the API is hosted elsewhere, or route `/api` to the backend with your hosting proxy. Edit `.env` for local development and restart Vite. Do not put secrets in VITE_ variables: they are bundled into browser JavaScript.
 Run `npm run build` for TypeScript checking and a production bundle; `npm run preview` serves that bundle after build. Your deployment host must rewrite frontend routes to index.html to support direct links.
 
 ## Folder structure
@@ -30,7 +30,7 @@ Run `npm run build` for TypeScript checking and a production bundle; `npm run pr
 
 ## Features
 - Registration with one or both marketplace roles, login, email OTP verification/resend, logout, enable second role, authenticated role switch, forbidden/404 pages.
-- Client: dashboard, project CRUD, application countdown, proposal list/hiring/rejection/no hire, applicant ranking after deadline, freelancer search/profile.
+- Client: dashboard, project CRUD, application countdown, early application closure, proposal list/hiring/rejection/no hire, applicant ranking after applications close, freelancer search/profile.
 - Freelancer: dashboard, search/filter/pagination, AI recommendations, apply/withdraw, assigned projects, skills and portfolio management.
 - Shared: profile editor, project-specific conversation list and thread, unread counts, 15-second polling, submission links, revision feedback/resubmission, approval, completion request, two-sided reviews.
 - Admin: dashboard statistics, user search/filter, project cancellation, skill add/edit. Admin account creation is server provisioning only. Activation/deactivation is not included because the approved schema has no is_active field.

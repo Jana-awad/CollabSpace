@@ -136,7 +136,6 @@ function Thread({
         </Submit>
       </form>
       <Notice error={a.error} />
-      <small>Messages refresh every 15 seconds.</small>
     </section>
   );
 }

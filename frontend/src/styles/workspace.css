@@ -411,6 +411,20 @@ dialog::backdrop {
   max-width: min(94vw, 1280px);
   padding: clamp(14px, 2vw, 26px);
 }
+.confirm-dialog {
+  width: min(440px, 92vw);
+  padding: 24px;
+}
+.confirm-dialog h2 {
+  margin: 0 0 10px;
+}
+.confirm-dialog p {
+  margin: 0 0 20px;
+  color: var(--muted);
+}
+.confirm-dialog .actions {
+  justify-content: flex-end;
+}
 .art-dialog > img {
   margin: 20px auto;
   max-height: 65dvh;
@@ -768,6 +782,24 @@ aside nav a.selected:before {
   padding: 16px;
   background: var(--input);
   border-radius: 12px;
+}
+.proposal-brief {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.proposal-brief h2,
+.proposal-brief p {
+  margin: 0;
+}
+.proposal-brief h2 {
+  font-size: 20px;
+}
+.proposal-brief .tags {
+  margin-top: 8px;
 }
 .approval-progress progress {
   width: 100%;

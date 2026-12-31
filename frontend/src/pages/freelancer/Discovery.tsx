@@ -304,6 +304,7 @@ export function Matches() {
         match.match_type === "project_match" &&
         match.project &&
         match.project.client_id !== user?.id &&
+        Number(match.match_score) > 0 &&
         applicationsOpen(match.project),
     )
     .sort(

@@ -7,6 +7,7 @@ import { chatApi } from "../../api/collaboration";
 import { useAuth } from "../../context/AuthContext";
 import { useQuery } from "../../hooks/useQuery";
 import { useAction } from "../../hooks/useAction";
+import { useConfirm } from "../../context/ConfirmContext";
 import {
   Avatar,
   Badge,
@@ -50,7 +51,7 @@ function ApplicantComparison({
               <th>Duration</th>
               <th>Experience</th>
               <th>Skills</th>
-              <th>Cover Letter</th>
+              <th>Proposal Message</th>
               <th>Status</th>
             </tr>
           </thead>
@@ -92,7 +93,8 @@ function ApplicantComparison({
 }
 function ApplicantList({ project: p }: { project: Project }) {
   const nav = useNavigate(),
-    a = useAction();
+    a = useAction(),
+    confirm = useConfirm();
   useDeadlines([p]);
   const closed = effectiveStatus(p) === "applications_closed";
   const q = useQuery("applicants-" + p.id, (s) => proposalsApi.list(p.id, s));
@@ -110,13 +112,16 @@ function ApplicantList({ project: p }: { project: Project }) {
   );
   async function decide(proposal: Proposal, decision: "accept" | "reject") {
     if (!closed) return;
-    if (
-      !window.confirm(
+    const accepted = await confirm({
+      title: decision === "accept" ? "Hire this freelancer?" : "Reject proposal?",
+      message:
         decision === "accept"
-          ? "Hire this freelancer? Other pending proposals may be rejected."
-          : "Reject this proposal?",
-      )
-    )
+          ? "Other pending proposals for this project will be rejected."
+          : "This proposal will be marked as rejected.",
+      confirmLabel: decision === "accept" ? "Hire freelancer" : "Reject proposal",
+      danger: decision === "reject",
+    });
+    if (!accepted)
       return;
     const r = await a.run(() =>
       decision === "accept"
@@ -255,7 +260,10 @@ function ApplicantList({ project: p }: { project: Project }) {
                             <h3>{item.estimated_duration_days} days</h3>
                           </div>
                         </div>
-                        <p className="preserve">{item.cover_letter}</p>
+                        <div>
+                          <strong>Proposal message</strong>
+                          <p className="preserve">{item.cover_letter}</p>
+                        </div>
                         {item.freelancer?.skills && (
                           <div className="tags">
                             {item.freelancer.skills.map((s) => (
@@ -327,8 +335,14 @@ function ApplicantList({ project: p }: { project: Project }) {
                 <Button
                   variant="outline"
                   disabled={a.busy}
-                  onClick={() => {
-                    if (window.confirm("Close this project without hiring?"))
+                  onClick={async () => {
+                    const accepted = await confirm({
+                      title: "Close project without hiring?",
+                      message: "The project will be cancelled and no applicant will be hired.",
+                      confirmLabel: "Close project",
+                      danger: true,
+                    });
+                    if (accepted)
                       void a.run(async () => {
                         await projectsApi.cancel(p.id);
                         nav("/client/projects");

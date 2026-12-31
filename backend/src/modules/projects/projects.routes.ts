@@ -8,6 +8,7 @@ import {
   listProjects,
   updateProject,
   cancelProject,
+  closeProjectApplications,
 } from "./projects.controller.js";
 
 import { listProjectApplicants } from "../proposals/proposals.controller.js";
@@ -30,14 +31,27 @@ projectRouter.get(
   listProjectApplicants,
 );
 
-// Get a specific project
-projectRouter.get("/:id", getProject);
+// Get projects visible to the authenticated client or freelancer.
+projectRouter.get(
+  "/:id",
+  requireAuth,
+  requireRoles("client", "freelancer"),
+  getProject,
+);
 
 // Create a project
 projectRouter.post("/", requireAuth, requireRoles("client"), createProject);
 
 // Update a project
 projectRouter.patch("/:id", requireAuth, requireRoles("client"), updateProject);
+
+// Close applications early while keeping the project available for review.
+projectRouter.patch(
+  "/:id/applications/close",
+  requireAuth,
+  requireRoles("client"),
+  closeProjectApplications,
+);
 
 // Delete a project
 projectRouter.delete(

@@ -1,3 +1,4 @@
+import axios from "axios";
 import { get, post, patch, remove } from "./http";
 
 import type {
@@ -43,13 +44,26 @@ export const projectsApi = {
     );
   },
 
-  get: (id: number, s?: AbortSignal) =>
-    get<Project>(`/projects/${id}`, undefined, s),
+  get: async (id: number, s?: AbortSignal) => {
+    try {
+      return await get<Project>(`/projects/${id}`, undefined, s);
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        throw new Error(
+          "This project is no longer available. It may have closed or been removed.",
+        );
+      }
+      throw error;
+    }
+  },
 
   create: (body: ProjectInput) => post<Project>("/projects", body),
 
   update: (id: number, body: ProjectInput) =>
     patch<Project>(`/projects/${id}`, body),
+
+  closeApplications: (id: number) =>
+    patch<Project>(`/projects/${id}/applications/close`),
 
   delete: (id: number) => remove(`/projects/${id}`),
 

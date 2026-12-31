@@ -16,7 +16,10 @@ export async function getProject(projectId: number) {
         application_deadline,
         delivery_deadline,
         status,
-        application_deadline <= NOW() AS deadline_passed
+        (
+          status = 'applications_closed'
+          OR application_deadline <= NOW()
+        ) AS deadline_passed
      FROM projects
      WHERE id = $1`,
     [projectId],
@@ -111,7 +114,10 @@ export async function saveMatches(
        FROM projects
        WHERE id = $1
          AND client_id = $2
-         AND application_deadline <= NOW()
+         AND (
+           status = 'applications_closed'
+           OR application_deadline <= NOW()
+         )
          AND status IN ('open', 'applications_closed')
        FOR UPDATE`,
       [projectId, clientId],
