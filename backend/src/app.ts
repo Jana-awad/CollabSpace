@@ -18,18 +18,34 @@ import { UPLOAD_DIRECTORY } from "./modules/uploads/uploadService.js";
 import adminRoutes from "./modules/admin/adminRoutes.js";
 import conversationRouter from "./modules/conversations/conversations.routes.js";
 import deliverableRoutes from "./modules/deliverables/deliverables.routes.js";
+import helmet from "helmet";
+import { AppError } from "./errors/AppError.js";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 const app = express();
-
+// Security headers
+app.disable("x-powered-by");
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        imgSrc: ["'self'", "data:", "blob:", "https:"],
+        upgradeInsecureRequests: process.env.RENDER === "true" ? [] : null,
+      },
+    },
+  }),
+);
 // Allowed origins
 const allowedOrigins = [
   process.env.APP_BASE_URL,
+  process.env.RENDER_EXTERNAL_URL,
   "http://localhost:5174",
   "http://localhost:5173",
+  "http://localhost:5001",
 ]
   .filter((value): value is string => Boolean(value))
   .flatMap((value) => value.split(",").map((origin) => origin.trim()))
   .filter(Boolean);
-
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -37,7 +53,9 @@ app.use(
         return callback(null, true);
       }
 
-      return callback(new Error(`CORS blocked for origin: ${origin}`));
+      return callback(
+        new AppError(403, "CORS_FORBIDDEN", "This origin is not allowed."),
+      );
     },
     credentials: true,
   }),
@@ -49,9 +67,6 @@ app.use("/api", matchingRoutes);
 // Deliverable submission and resubmission routes.
 app.use("/api", deliverableRoutes);
 
-app.use("/api/projects", projectRouter);
-
-// Project routes
 app.use("/api/projects", projectRouter);
 
 app.use("/api/proposals", proposalRouter);
@@ -89,6 +104,28 @@ app.get("/api/docs.json", (_req, res) => {
 
 // Swagger UI
 app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+// Serve React frontend in production
+if (process.env.NODE_ENV === "production") {
+  const frontendDist = fileURLToPath(
+    new URL("../../frontend/dist/", import.meta.url),
+  );
+
+  // Unknown API and upload routes must return errors
+  app.use("/api", notFoundHandler);
+  app.use("/uploads", notFoundHandler);
+
+  // Serve compiled React files
+  app.use(express.static(frontendDist));
+
+  // Support React Router when refreshing a page
+  app.get("/{*splat}", (req, res, next) => {
+    if (path.extname(req.path) || !req.accepts("html")) {
+      return next();
+    }
+
+    return res.sendFile(path.join(frontendDist, "index.html"));
+  });
+}
 
 // Error handling
 app.use(notFoundHandler);
