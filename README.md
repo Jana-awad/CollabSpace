@@ -73,8 +73,8 @@ Do not delete the existing database volume when applying migrations.
 - `feature/*` — Feature implementation.
 
 ## Project Status
-
-Under Development — Initial Project Setup.
+CollabSpace has been completed as part of our Full-Stack Web Development program at The Digital Hub.
+While the current development phase is complete, the project remains open to future enhancements, feature extensions, and further improvements.
 
 ## Development Team
 
