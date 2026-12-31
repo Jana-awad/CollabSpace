@@ -236,6 +236,7 @@ export default function Landing() {
           <a href="#matching">AI matching</a>
           <a href="#process">How it works</a>
           <a href="#trust">Account protection</a>
+          <a href="/privacy">Privacy Policy</a>
         </div>
         <div>
           <strong>Account</strong>

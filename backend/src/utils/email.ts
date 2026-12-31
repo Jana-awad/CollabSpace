@@ -1,8 +1,12 @@
 import nodemailer from "nodemailer";
+import { google } from "googleapis";
 import { AppError } from "../errors/AppError.js";
 
-// Send an email using the configured SMTP server.
-async function sendEmail(
+// ==========================================
+// SMTP EMAIL - LOCAL DEVELOPMENT
+// ==========================================
+
+async function sendSmtpEmail(
   to: string,
   subject: string,
   text: string,
@@ -21,7 +25,7 @@ async function sendEmail(
     );
   }
 
-  // Unencrypted SMTP is allowed only for explicit local testing.
+  // Allow unencrypted SMTP only for local testing.
   const localTesting =
     process.env.NODE_ENV !== "production" &&
     (host === "localhost" || host === "127.0.0.1") &&
@@ -44,28 +48,130 @@ async function sendEmail(
       text,
     });
   } catch (error) {
-  // Display safe SMTP error details during development.
-  if (process.env.NODE_ENV !== "production") {
-    const smtpError = error as {
-      code?: string;
-      command?: string;
-      responseCode?: number;
-    };
+    if (process.env.NODE_ENV !== "production") {
+      const smtpError = error as {
+        code?: string;
+        command?: string;
+        responseCode?: number;
+      };
 
-    console.error("SMTP Error:", smtpError.code);
-    console.error("SMTP Command:", smtpError.command);
-    console.error("SMTP Response Code:", smtpError.responseCode);
+      console.error("SMTP Error:", smtpError.code);
+      console.error("SMTP Command:", smtpError.command);
+      console.error("SMTP Response Code:", smtpError.responseCode);
+    }
+
+    throw new AppError(
+      503,
+      "EMAIL_DELIVERY_FAILED",
+      "Unable to send email. Please try again later.",
+    );
+  }
+}
+
+// ==========================================
+// GMAIL API - PRODUCTION
+// ==========================================
+
+async function sendGmailEmail(
+  to: string,
+  subject: string,
+  text: string,
+): Promise<void> {
+  const clientId = process.env.GMAIL_CLIENT_ID;
+  const clientSecret = process.env.GMAIL_CLIENT_SECRET;
+  const refreshToken = process.env.GMAIL_REFRESH_TOKEN;
+  const gmailUser = process.env.GMAIL_USER;
+
+  // Validate Gmail configuration.
+  if (!clientId || !clientSecret || !refreshToken || !gmailUser) {
+    throw new AppError(
+      500,
+      "EMAIL_CONFIG_ERROR",
+      "Gmail service is not configured.",
+    );
   }
 
-  throw new AppError(
-    503,
-    "EMAIL_DELIVERY_FAILED",
-    "Unable to send email. Please try again later.",
-  );
-}
+  // Configure Google OAuth authentication.
+  const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
+
+  oauth2Client.setCredentials({
+    refresh_token: refreshToken,
+  });
+
+  // Connect to Gmail API.
+  const gmail = google.gmail({
+    version: "v1",
+    auth: oauth2Client,
+  });
+
+  try {
+    // Generate a properly formatted email without using SMTP.
+    const transporter = nodemailer.createTransport({
+      streamTransport: true,
+      buffer: true,
+      newline: "windows",
+    });
+
+    const message = await transporter.sendMail({
+      from: {
+        name: "CollabSpace",
+        address: gmailUser,
+      },
+      to,
+      subject,
+      text,
+    });
+
+    // Convert the email into Gmail API's required format.
+    const raw = message.message.toString("base64url");
+
+    // Send through HTTPS.
+    await gmail.users.messages.send({
+      userId: "me",
+      requestBody: {
+        raw,
+      },
+    });
+  } catch {
+    // Never log credentials, tokens or email contents.
+    console.error("Gmail API email delivery failed.");
+
+    throw new AppError(
+      503,
+      "EMAIL_DELIVERY_FAILED",
+      "Unable to send email. Please try again later.",
+    );
+  }
 }
 
-// Send the account registration verification token.
+// ==========================================
+// SELECT EMAIL PROVIDER
+// ==========================================
+
+async function sendEmail(
+  to: string,
+  subject: string,
+  text: string,
+): Promise<void> {
+  const provider = process.env.EMAIL_PROVIDER || "smtp";
+
+  if (provider === "gmail") {
+    await sendGmailEmail(to, subject, text);
+    return;
+  }
+
+  if (provider === "smtp") {
+    await sendSmtpEmail(to, subject, text);
+    return;
+  }
+
+  throw new AppError(500, "EMAIL_CONFIG_ERROR", "Invalid email provider.");
+}
+
+// ==========================================
+// EMAIL VERIFICATION
+// ==========================================
+
 export async function sendVerificationEmail(
   email: string,
   token: string,
@@ -78,7 +184,10 @@ export async function sendVerificationEmail(
   );
 }
 
-// Send the login OTP.
+// ==========================================
+// LOGIN OTP
+// ==========================================
+
 export async function sendLoginOtpEmail(
   email: string,
   code: string,
