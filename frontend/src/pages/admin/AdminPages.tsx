@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { adminApi } from "../../api/admin";
 import { useQuery } from "../../hooks/useQuery";
 import { useAction } from "../../hooks/useAction";
+import { useConfirm } from "../../context/ConfirmContext";
 import {
   Heading,
   QueryView,
@@ -189,6 +190,7 @@ export function AdminProjects() {
     [status, setStatus] = useState(""),
     [page, setPage] = useState(1),
     a = useAction(),
+    confirm = useConfirm(),
     q = useQuery(
       "admin-projects-" + JSON.stringify([filter, status, page]),
       (s) =>
@@ -277,12 +279,15 @@ export function AdminProjects() {
                       <Button
                         variant="danger"
                         disabled={a.busy}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              "Cancel this project as administrator?",
-                            )
-                          )
+                        onClick={async () => {
+                          const accepted = await confirm({
+                            title: "Cancel this project?",
+                            message:
+                              "The project will no longer accept applications.",
+                            confirmLabel: "Cancel project",
+                            danger: true,
+                          });
+                          if (accepted)
                             void a.run(async () => {
                               await adminApi.cancel(p.id);
                               q.refresh();
@@ -314,6 +319,7 @@ export function AdminSkills() {
   const q = useQuery("admin-skills", (s) => adminApi.skills(s));
 
   const a = useAction();
+  const confirm = useConfirm();
 
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
@@ -342,9 +348,12 @@ export function AdminSkills() {
 
   // DELETE SKILL
   async function deleteSkill(id: number) {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this skill?",
-    );
+    const confirmed = await confirm({
+      title: "Delete this skill?",
+      message: "This action cannot be undone.",
+      confirmLabel: "Delete skill",
+      danger: true,
+    });
 
     if (!confirmed) return;
 

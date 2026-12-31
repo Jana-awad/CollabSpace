@@ -6,6 +6,7 @@ import { Plus, Clock, MessageCircle } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useQuery } from "../../hooks/useQuery";
 import { useAction } from "../../hooks/useAction";
+import { useConfirm } from "../../context/ConfirmContext";
 import { projectsApi, proposalsApi } from "../../api/projects";
 import { profileApi } from "../../api/profiles";
 import { chatApi } from "../../api/collaboration";
@@ -371,6 +372,7 @@ export function ProjectDetails() {
     nav = useNavigate();
   const p = useQuery("project-" + id, (s) => projectsApi.get(Number(id), s)),
     a = useAction();
+  const confirm = useConfirm();
 
   // Check if the current user is using the freelancer role.
   const isFreelancer =
@@ -400,6 +402,28 @@ export function ProjectDetails() {
       !p.data.accepted_proposal,
   );
   useDeadlines([p.data ?? undefined]);
+  if (
+    role === "freelancer" &&
+    !p.loading &&
+    !p.data &&
+    p.error ===
+      "This project is no longer available. It may have closed or been removed."
+  ) {
+    return (
+      <>
+        <Heading
+          title="Project no longer available"
+          description="It may have closed while you were browsing. Try refreshing your project list."
+        />
+        <div className="actions">
+          <LinkButton to="/freelancer/discover">Browse projects</LinkButton>
+          <LinkButton to="/freelancer/matches" outline>
+            AI matches
+          </LinkButton>
+        </div>
+      </>
+    );
+  }
   return (
     <QueryView query={p}>
       {(project) => {
@@ -539,6 +563,26 @@ export function ProjectDetails() {
               <div className="actions">
                 {own && open && (
                   <>
+                    <Button
+                      variant="outline"
+                      disabled={a.busy}
+                      onClick={async () => {
+                        const accepted = await confirm({
+                          title: "Close applications now?",
+                          message:
+                            "Freelancers will no longer be able to apply. You can still review existing proposals and use AI matching.",
+                          confirmLabel: "Close applications",
+                        });
+                        if (!accepted) return;
+                        const result = await a.run(
+                          () => projectsApi.closeApplications(item.id),
+                          "Applications are closed. You can now review proposals and use AI matching.",
+                        );
+                        if (result) p.refresh();
+                      }}
+                    >
+                      Close applications
+                    </Button>
                     <LinkButton to={`/client/projects/${id}/edit`} outline>
                       Edit project
                     </LinkButton>
@@ -551,12 +595,14 @@ export function ProjectDetails() {
                     <Button
                       variant="danger"
                       disabled={a.busy}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            "Delete this project? This cannot be undone.",
-                          )
-                        )
+                      onClick={async () => {
+                        const accepted = await confirm({
+                          title: "Delete this project?",
+                          message: "This action cannot be undone.",
+                          confirmLabel: "Delete project",
+                          danger: true,
+                        });
+                        if (accepted)
                           void a.run(async () => {
                             await projectsApi.delete(item.id);
                             nav("/client/projects");
@@ -682,7 +728,7 @@ export function Apply() {
           }
 
           if (!letter.trim()) {
-            a.setError("Cover letter is required.");
+            a.setError("Proposal message is required.");
             return;
           }
 
@@ -734,6 +780,30 @@ export function Apply() {
                   status={item.status}
                 />
               </div>
+              <section className="proposal-brief" aria-labelledby="proposal-brief-title">
+                <h2 id="proposal-brief-title">Project brief</h2>
+                <p className="preserve">{item.description}</p>
+                <div className="form-grid">
+                  <div>
+                    <small>Category</small>
+                    <p>{item.category}</p>
+                  </div>
+                  <div>
+                    <small>Delivery deadline</small>
+                    <p>{dateTime(item.delivery_deadline)}</p>
+                  </div>
+                </div>
+                {item.skills.length > 0 && (
+                  <div>
+                    <small>Required skills</small>
+                    <div className="tags">
+                      {item.skills.map((skill) => (
+                        <span key={skill.id}>{skill.name}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
               {/* Display the reason why the freelancer cannot apply. */}
               {viewer.loading || myProposals.loading ? (
                 <p role="status">{eligibilityError}</p>
@@ -754,16 +824,23 @@ export function Apply() {
 
               <fieldset disabled={!allowed || a.busy}>
                 <label>
-                  Cover letter
+                  Proposal message
                   <textarea
+                    id="proposal-message"
                     required
                     rows={6}
                     value={letter}
+                    placeholder="Explain your relevant experience, how you would approach this project, and what makes you a good fit."
+                    aria-describedby="proposal-message-help"
                     onChange={(e) => {
                       setLetter(e.target.value);
                       a.setError("");
                     }}
                   />
+                  <small id="proposal-message-help">
+                    Personalize your message to the project brief. Avoid sharing
+                    sensitive information.
+                  </small>
                 </label>
 
                 <label>

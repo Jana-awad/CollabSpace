@@ -5,6 +5,7 @@ import { deliveryApi, chatApi, reviewsApi } from "../../api/collaboration";
 import { useAuth } from "../../context/AuthContext";
 import { useAction } from "../../hooks/useAction";
 import { useQuery } from "../../hooks/useQuery";
+import { useConfirm } from "../../context/ConfirmContext";
 import {
   Heading,
   QueryView,
@@ -175,6 +176,7 @@ function DeliveryCard({
   resubmit: () => void;
 }) {
   const a = useAction();
+  const confirm = useConfirm();
 
   const [revision, setRevision] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -186,7 +188,12 @@ function DeliveryCard({
   async function approveWork() {
     if (!reviewAvailable || a.busy) return;
 
-    if (!window.confirm("Approve this deliverable?")) {
+    const accepted = await confirm({
+      title: "Approve this deliverable?",
+      message: "The submitted work will be marked as approved.",
+      confirmLabel: "Approve deliverable",
+    });
+    if (!accepted) {
       return;
     }
 
@@ -423,6 +430,7 @@ function WorkspaceContent({
     { user } = useAuth(),
     nav = useNavigate(),
     a = useAction();
+  const confirm = useConfirm();
 
   const freelancer = p.accepted_proposal?.freelancer_id;
 
@@ -474,7 +482,12 @@ function WorkspaceContent({
       return;
     }
 
-    if (!window.confirm("Mark this project as completed?")) {
+    const accepted = await confirm({
+      title: "Complete this project?",
+      message: "The collaboration will be marked as completed.",
+      confirmLabel: "Complete project",
+    });
+    if (!accepted) {
       return;
     }
 

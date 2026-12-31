@@ -18,6 +18,7 @@ import {
   ProjectServiceError,
   updateProject as updateProjectService,
   cancelProjectWithoutHiring,
+  closeProjectApplications as closeProjectApplicationsService,
 } from "./projects.service.js";
 
 // ==============================
@@ -126,9 +127,18 @@ export async function listMyProjects(req: Request, res: Response) {
 
 export async function getProject(req: Request, res: Response) {
   try {
+    const user = req.user;
+    if (!user) {
+      throw new ProjectServiceError("Authentication required.", 401);
+    }
+
     const projectId = getProjectId(req);
 
-    const project = await getProjectByIdService(projectId);
+    const project = await getProjectByIdService(
+      projectId,
+      user.profileId,
+      user.roles,
+    );
 
     if (!project) {
       return res.status(404).json({
@@ -181,6 +191,17 @@ export async function updateProject(req: Request, res: Response) {
     // Send validated changes to the service.
     const project = await updateProjectService(clientId, projectId, data);
 
+    return res.status(200).json(project);
+  } catch (error) {
+    return sendError(res, error);
+  }
+}
+
+export async function closeProjectApplications(req: Request, res: Response) {
+  try {
+    const clientId = getClientId(req);
+    const projectId = getProjectId(req);
+    const project = await closeProjectApplicationsService(projectId, clientId);
     return res.status(200).json(project);
   } catch (error) {
     return sendError(res, error);

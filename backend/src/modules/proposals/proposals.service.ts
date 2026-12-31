@@ -41,9 +41,9 @@ export async function createProposal(
     throw new ProposalServiceError("Invalid project ID.", 400);
   }
 
-  // Validate cover letter
+  // Validate proposal message
   if (typeof data.cover_letter !== "string" || !data.cover_letter.trim()) {
-    throw new ProposalServiceError("Cover letter is required.", 400);
+    throw new ProposalServiceError("Proposal message is required.", 400);
   }
 
   // Validate price
@@ -392,7 +392,8 @@ export async function updateProposalStatus(
     // Find the project associated with the proposal
     const projectResult = await client.query(
       `SELECT projects.*,
-              projects.application_deadline <= clock_timestamp()
+              (projects.status = 'applications_closed'
+                OR projects.application_deadline <= clock_timestamp())
               AS applications_closed
        FROM projects
        JOIN proposals ON proposals.project_id = projects.id
