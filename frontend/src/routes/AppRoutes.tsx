@@ -25,7 +25,7 @@ import WorkspaceLayout from "../layouts/WorkspaceLayout";
 const PortfolioProject = lazy(() => import("../pages/shared/PortfolioProject"));
 const Landing = lazy(() => import("../pages/shared/Landing"));
 const Dashboard = lazy(() => import("../pages/shared/Dashboard"));
-
+const Privacy = lazy(() => import("../pages/shared/Privacy"));
 const discovery = () => import("../pages/freelancer/Discovery");
 const Discovery = lazy(async () => ({
   default: (await discovery()).Discovery,
@@ -197,6 +197,7 @@ export default function AppRoutes() {
     >
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/privacy" element={<Privacy />} />
         <Route path="/showcase/:file" element={<PortfolioProject showcase />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
