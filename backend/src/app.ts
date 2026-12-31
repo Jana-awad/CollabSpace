@@ -18,8 +18,12 @@ import { UPLOAD_DIRECTORY } from "./modules/uploads/uploadService.js";
 import adminRoutes from "./modules/admin/adminRoutes.js";
 import conversationRouter from "./modules/conversations/conversations.routes.js";
 import deliverableRoutes from "./modules/deliverables/deliverables.routes.js";
+import helmet from "helmet";
+import { AppError } from "./errors/AppError.js";
 const app = express();
-
+// Security headers
+app.disable("x-powered-by");
+app.use(helmet());
 // Allowed origins
 const allowedOrigins = [
   process.env.APP_BASE_URL,
@@ -37,7 +41,9 @@ app.use(
         return callback(null, true);
       }
 
-      return callback(new Error(`CORS blocked for origin: ${origin}`));
+      return callback(
+        new AppError(403, "CORS_FORBIDDEN", "This origin is not allowed."),
+      );
     },
     credentials: true,
   }),
